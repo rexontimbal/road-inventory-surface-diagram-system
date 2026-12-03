@@ -42,7 +42,7 @@ function EyeIcon({ visible }) {
  * require_password_changed, see backend/app/auth.py) -- this page is the
  * one way out of that state, not just a frontend-only redirect.
  */
-export default function ChangePasswordPage({ onChanged, onSignOut }) {
+export default function ChangePasswordPage({ onChanged, onSignOut, signingOut = false }) {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -167,8 +167,8 @@ export default function ChangePasswordPage({ onChanged, onSignOut }) {
           </button>
         </form>
 
-        <button type="button" className="login-page-signout-link" onClick={onSignOut}>
-          Sign out instead
+        <button type="button" className="login-page-signout-link" onClick={onSignOut} disabled={signingOut}>
+          {signingOut ? 'Signing out…' : 'Sign out instead'}
         </button>
       </div>
     </div>

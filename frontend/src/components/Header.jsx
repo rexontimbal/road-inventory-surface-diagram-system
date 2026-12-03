@@ -64,6 +64,7 @@ export default function Header({
   onOpenNetworkBreakdown,
   authUser,
   onSignOut,
+  signingOut = false,
   onOpenHistory,
   onOpenProfile,
   onOpenChangePassword,
@@ -222,6 +223,7 @@ export default function Header({
           <UserMenu
             user={authUser}
             onSignOut={onSignOut}
+            signingOut={signingOut}
             onOpenHistory={onOpenHistory}
             onOpenProfile={onOpenProfile}
             onOpenChangePassword={onOpenChangePassword}

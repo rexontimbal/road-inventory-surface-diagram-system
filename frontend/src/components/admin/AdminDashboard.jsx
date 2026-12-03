@@ -144,7 +144,7 @@ const NAV_ITEMS = [
  * stays fixed blue regardless of theme. Admins can still reach their own
  * road-inventory workspace via "View my workspace" in the sidebar footer.
  */
-export default function AdminDashboard({ currentUser, onGoToWorkspace, onSignOut }) {
+export default function AdminDashboard({ currentUser, onGoToWorkspace, onSignOut, signingOut = false }) {
   const [section, setSection] = useState('overview')
   const [sidebarOpen, setSidebarOpen] = useState(false)
   // Lifted here (not owned by UsersSection) so the sidebar's global search
@@ -309,6 +309,7 @@ export default function AdminDashboard({ currentUser, onGoToWorkspace, onSignOut
             onOpenProfile={() => setEditingSelf(true)}
             onOpenChangePassword={() => setChangingOwnPassword(true)}
             onSignOut={onSignOut}
+            signingOut={signingOut}
           />
         </div>
       </aside>

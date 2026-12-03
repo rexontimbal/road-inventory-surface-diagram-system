@@ -415,6 +415,13 @@
 .user-menu-item:hover {
   background: var(--surface-sunken);
 }
+.user-menu-item:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.user-menu-item:disabled:hover {
+  background: none;
+}
 .user-menu-item-danger {
   color: #dc2626;
 }
@@ -674,6 +681,13 @@
 }
 .login-page-signout-link:hover {
   color: #fff;
+}
+.login-page-signout-link:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.login-page-signout-link:disabled:hover {
+  color: #7c8aa3;
 }
 /* Scoped overrides for the var()-token-based admin-dashboard classes
    reused inside ChangePasswordPage (eye-toggle button, password checklist,
@@ -4625,16 +4639,6 @@ tbody tr:hover .row-edit-btn,
   font-size: 10px;
   font-weight: 700;
   cursor: help;
-}
-.admin-warning-banner {
-  margin: 4px 0 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--warning-soft);
-  border: 1px solid var(--warning-border);
-  color: var(--warning);
-  font-size: 12px;
-  line-height: 1.4;
 }
 .admin-btn-spinner {
   display: inline-block;

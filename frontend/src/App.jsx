@@ -106,6 +106,13 @@ export default function App() {
     authUserIdRef.current = user?.id ?? null
     setAuthUser(user)
   }
+  // Guards handleSignOut against a double-click/double-fire -- the ref is
+  // the actual synchronous guard (checked before any state update lands);
+  // `signingOut` just drives the disabled/loading look on whichever button
+  // triggered it (Header's UserMenu, AdminSidebarUserMenu, or the forced
+  // change-password screen -- all three call the same handler).
+  const signingOutRef = useRef(false)
+  const [signingOut, setSigningOut] = useState(false)
   // Which workspace is active -- own data, or (if shared with this account)
   // someone else's -- per /api/workspace/context. null while signed out or
   // not yet loaded; the header/switcher/banner all treat that as "own".
@@ -333,11 +340,21 @@ export default function App() {
   }
 
   async function handleSignOut() {
+    // Synchronous re-entry guard (not just the `signingOut` state below,
+    // which only disables the button one render later) -- a double-click
+    // before that re-render lands must still be a no-op, not a second
+    // concurrent sign-out racing the first.
+    if (signingOutRef.current) return
+    signingOutRef.current = true
+    setSigningOut(true)
     try {
       // Tied to the account that's about to sign out -- read before
       // clearing authUserIdRef below, so the right localStorage key gets
       // cleared rather than silently no-op'ing on a null id.
       const outgoingUserId = authUserIdRef.current
+      // Backend first (destroys the server-side session), THEN clear local
+      // state -- never the other way around, or a failed server call would
+      // leave the UI showing signed-out while the cookie is still valid.
       await signOut()
       setAuthUserAndRef(null)
       setWorkspaceContext(null)
@@ -349,10 +366,33 @@ export default function App() {
       // shared with THEM -- /api/auth/logout also clears the active_workspace
       // cookie itself for the same reason.
       writeActiveWorkspaceOwnerId(outgoingUserId, null)
-      showToast({ variant: 'info', message: 'Signed out' })
-      await refreshAfterScopeChange()
+      // Google's own documented pattern for an explicit sign-out: without
+      // this, a browser that already granted FedCM auto-select for this
+      // account can silently re-sign the user in the moment the login page
+      // remounts (see GoogleSignInButton's auto_select: false -- this
+      // covers browsers that cached the old behavior before that was set).
+      window.google?.accounts?.id?.disableAutoSelect?.()
+      // No refreshAfterScopeChange() here -- that used to fire /api/roads*
+      // calls right after the session cookie was already cleared, so they
+      // 401'd with "Sign in required" and that unrelated failure landed in
+      // this same catch block as a bogus "Sign-out failed" toast. Signing
+      // out unmounts the whole workspace view (the login page renders
+      // instead, see `!authUser` above), so there's nothing left to refresh.
+      showToast({ variant: 'success', message: 'Signed out successfully' })
     } catch (err) {
-      showToast({ variant: 'danger', message: `Sign-out failed: ${err.message}` })
+      // A session that's already gone (expired, or a second sign-out call
+      // that lost the race) is not a failure from the user's point of view
+      // -- they end up signed out either way, so this stays silent instead
+      // of surfacing a scary red toast for what the backend's /logout
+      // endpoint itself never even returns non-200 for.
+      const alreadySignedOut = /sign.?in required|unauthorized|401/i.test(err.message || '')
+      if (!alreadySignedOut) {
+        showToast({ variant: 'danger', message: `Sign-out failed: ${err.message}` })
+      }
+      setAuthUserAndRef(null)
+    } finally {
+      signingOutRef.current = false
+      setSigningOut(false)
     }
   }
 
@@ -773,6 +813,7 @@ export default function App() {
           showToast({ variant: 'success', message: 'Password updated' })
         }}
         onSignOut={handleSignOut}
+        signingOut={signingOut}
       />
     )
   }
@@ -782,6 +823,7 @@ export default function App() {
         currentUser={authUser}
         onGoToWorkspace={() => setAdminDashboardView(false)}
         onSignOut={handleSignOut}
+        signingOut={signingOut}
       />
     )
   }
@@ -793,6 +835,7 @@ export default function App() {
         onOpenNetworkBreakdown={() => setNetworkBreakdownOpen(true)}
         authUser={authUser}
         onSignOut={handleSignOut}
+        signingOut={signingOut}
         onOpenHistory={handleOpenHistoryFromHeader}
         onOpenProfile={() => setProfileModalOpen(true)}
         onOpenChangePassword={() => setChangePasswordModalOpen(true)}

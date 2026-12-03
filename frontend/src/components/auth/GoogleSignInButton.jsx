@@ -44,6 +44,15 @@ export default function GoogleSignInButton({ onCredential, onError }) {
         window.google.accounts.id.initialize({
           client_id: clientId,
           callback: (response) => onCredential(response.credential),
+          // Without this, Google Identity Services can silently re-sign a
+          // returning user back in via FedCM the moment this page mounts --
+          // no click, no prompt -- using whatever Google account is still
+          // active in the browser. That's exactly what made the login page
+          // show "Signed in as <name>" seconds after an explicit sign-out
+          // (the previous account's browser-level Google session was still
+          // live). auto_select: false means the callback only ever fires
+          // from an actual button click.
+          auto_select: false,
           error_callback: (err) => {
             if (err?.type === 'popup_closed') return // user just closed it, not an error worth surfacing
             onError?.("Couldn't start Google sign-in. Please try again.")

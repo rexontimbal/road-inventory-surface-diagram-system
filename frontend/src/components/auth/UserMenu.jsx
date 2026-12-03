@@ -15,6 +15,7 @@ function initials(name) {
 export default function UserMenu({
   user,
   onSignOut,
+  signingOut = false,
   onOpenHistory,
   onOpenProfile,
   onOpenChangePassword,
@@ -242,12 +243,13 @@ export default function UserMenu({
               type="button"
               className="user-menu-item user-menu-item-danger"
               role="menuitem"
+              disabled={signingOut}
               onClick={() => {
                 close()
                 onSignOut()
               }}
             >
-              Sign out
+              {signingOut ? 'Signing out…' : 'Sign out'}
             </button>
           </div>,
           getFullscreenPortalRoot()

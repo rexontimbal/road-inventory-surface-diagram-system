@@ -20,7 +20,7 @@ function initials(name) {
  * Reuses the same .user-menu-panel/.user-menu-item/-danger/-divider classes
  * as the header's UserMenu -- already white/shadow/rounded/hover-styled.
  */
-export default function AdminSidebarUserMenu({ user, onOpenProfile, onOpenChangePassword, onSignOut }) {
+export default function AdminSidebarUserMenu({ user, onOpenProfile, onOpenChangePassword, onSignOut, signingOut = false }) {
   const [open, setOpen] = useState(false)
   const [ready, setReady] = useState(false)
   const [placement, setPlacement] = useState(null) // { bottom, left, width }
@@ -143,6 +143,7 @@ export default function AdminSidebarUserMenu({ user, onOpenProfile, onOpenChange
               type="button"
               className="user-menu-item user-menu-item-danger"
               role="menuitem"
+              disabled={signingOut}
               onClick={() => {
                 close()
                 onSignOut()
@@ -152,7 +153,7 @@ export default function AdminSidebarUserMenu({ user, onOpenProfile, onOpenChange
                 <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
                 <path d="M16 17l5-5-5-5M21 12H9" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-              Logout
+              {signingOut ? 'Signing out…' : 'Logout'}
             </button>
           </div>,
           getFullscreenPortalRoot()
