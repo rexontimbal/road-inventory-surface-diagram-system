@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-// Renders Google's own "Continue with Google" button (inside SignInModal --
+// Renders Google's own "Continue with Google" button (inside LoginPage --
 // Google's branding guidelines require using their rendered button as-is,
 // not a custom-styled lookalike). error_callback only fires for GIS-level
 // failures BEFORE a credential exists (popup blocked/closed, FedCM
@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'react'
 // account isn't an allowed test user" specifically. Google blocks that
 // case entirely inside its own hosted consent screen, so from this page's
 // side it's indistinguishable from the user just closing the popup; the
-// caller (SignInModal) shows its friendly message on any failure AFTER a
+// caller (LoginPage) shows its friendly message on any failure AFTER a
 // credential is actually obtained and rejected by our own backend, which
 // is the one place that case reliably surfaces.
 let gisScriptPromise = null
@@ -70,7 +70,7 @@ export default function GoogleSignInButton({ onCredential, onError }) {
 
   if (!clientId) {
     return (
-      <span className="signin-modal-unconfigured" title="Set VITE_GOOGLE_CLIENT_ID to enable Google sign-in">
+      <span className="login-page-unconfigured" title="Set VITE_GOOGLE_CLIENT_ID to enable Google sign-in">
         Google sign-in is not configured yet.
       </span>
     )

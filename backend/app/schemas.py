@@ -12,6 +12,13 @@ class UserOut(BaseModel):
     name: str
     email: str
     avatar_url: str | None = None
+    is_admin: bool = False
+    must_change_password: bool = False
+    first_name: str | None = None
+    middle_name: str | None = None
+    last_name: str | None = None
+    employee_id: str | None = None
+    department: str | None = None
 
 
 class MeOut(BaseModel):
@@ -19,10 +26,114 @@ class MeOut(BaseModel):
     user: UserOut | None = None
 
 
-class GuestStatusOut(BaseModel):
-    is_guest: bool
-    has_data: bool
-    expires_at: str | None = None
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class MyProfileUpdateIn(BaseModel):
+    # Self-service -- deliberately excludes email (login identifier),
+    # employee_id (office/HR-tracking data), and is_admin (a system role,
+    # never self-assignable). Those three stay admin-only, via
+    # /api/admin/users/{id} (require_admin).
+    first_name: str | None = None
+    middle_name: str | None = None
+    last_name: str | None = None
+    department: str | None = None
+
+
+class AdminUserOut(BaseModel):
+    id: int
+    name: str
+    email: str
+    is_admin: bool
+    has_password: bool
+    has_google: bool
+    must_change_password: bool
+    first_name: str | None = None
+    middle_name: str | None = None
+    last_name: str | None = None
+    employee_id: str | None = None
+    department: str | None = None
+    created_at: str
+    last_login_at: str
+
+
+class AdminCreateUserOut(AdminUserOut):
+    # Always populated (by explicit product decision -- the admin sees and
+    # can hand over every generated password, not only when the email
+    # failed), but never logged or stored anywhere past this one response.
+    temp_password: str
+    email_sent: bool
+
+
+class AdminCreateUserIn(BaseModel):
+    first_name: str
+    middle_name: str | None = None
+    last_name: str
+    employee_id: str
+    email: str
+    department: str | None = None
+    is_admin: bool = False
+
+
+class AdminUpdateUserIn(BaseModel):
+    # No email (changing a login identifier after the fact risks locking the
+    # account out or colliding with another one) and no password (resetting
+    # one is its own dedicated endpoint, POST /users/{id}/reset-password --
+    # always system-generated, never admin-typed) -- see routers/admin.py.
+    first_name: str | None = None
+    middle_name: str | None = None
+    last_name: str | None = None
+    employee_id: str | None = None
+    department: str | None = None
+    is_admin: bool | None = None
+
+
+class AdminResetPasswordOut(BaseModel):
+    temp_password: str
+    email_sent: bool
+
+
+class AdminAuditChange(BaseModel):
+    field: str
+    old: str | None = None
+    new: str | None = None
+
+
+class AdminAuditLogEntryOut(BaseModel):
+    id: int
+    timestamp: str
+    action: Literal["create_user", "update_user", "delete_user", "reset_password"]
+    actor_user_id: int | None
+    actor_name: str | None
+    target_user_id: int | None
+    target_email: str | None
+    changes: list[AdminAuditChange]
+
+
+class AdminAuditLogPage(BaseModel):
+    page: int
+    page_size: int
+    total_pages: int
+    total_records: int
+    entries: list[AdminAuditLogEntryOut]
+
+
+class AdminStatsOut(BaseModel):
+    total_users: int
+    total_admins: int
+    google_users: int
+    password_users: int
+    total_sections: int
+    total_length_km: float
+    workspaces_with_data: int
+    total_uploads: int
 
 
 class ShareIn(BaseModel):
@@ -300,6 +411,23 @@ class UploadLogOut(BaseModel):
     actor_name: str | None = None
     actor_email: str | None = None
     actor_avatar_url: str | None = None
+
+
+class AdminActivityEntryOut(UploadLogOut):
+    # Whose workspace this happened in -- distinct from actor_name/
+    # actor_email (UploadLogOut, who performed it), since an Editor's
+    # action is logged under the Editor's own name but lands in the
+    # OWNER's workspace (see app/scope.py's user_kwargs docstring).
+    workspace_owner_name: str | None = None
+    workspace_owner_email: str | None = None
+
+
+class AdminActivityPage(BaseModel):
+    page: int
+    page_size: int
+    total_pages: int
+    total_records: int
+    entries: list[AdminActivityEntryOut]
 
 
 class LogUserOut(BaseModel):

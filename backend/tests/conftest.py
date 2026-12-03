@@ -19,8 +19,12 @@ from pathlib import Path
 
 os.environ.setdefault("GOOGLE_CLIENT_ID", "test-client-id.apps.googleusercontent.com")
 os.environ.setdefault("SESSION_SECRET", "test-only-session-secret-not-for-production")
-os.environ.setdefault("GUEST_DATA_TTL_MINUTES", "15")
-os.environ.setdefault("GUEST_CLEANUP_INTERVAL_MINUTES", "5")
+# Overridden (not setdefault) -- local dev's backend/.env may have these set
+# for the real bootstrap admin; tests must never create that account in the
+# test DB regardless of what's in .env, or every test touching /api/admin
+# would see an extra, non-deterministic account in the list.
+os.environ["ADMIN_EMAIL"] = ""
+os.environ["ADMIN_PASSWORD"] = ""
 # Isolates tests from whatever backend/.env has configured for local dev --
 # a real value would be harmless here too (a fresh test DB never has
 # owner_type='workspace' rows to migrate), but pinning it empty keeps the
@@ -101,12 +105,43 @@ def make_user():
             return Scope(
                 owner_type="user",
                 owner_id=str(user.id),
-                is_guest=False,
                 user_id=user.id,
                 user_name=user.name,
                 user_email=user.email,
                 user_avatar_url=user.avatar_url,
             )
+        finally:
+            db.close()
+
+    return _make
+
+
+@pytest.fixture()
+def make_password_user():
+    """Inserts a User row with a real password_hash (no google_id) --
+    for exercising the email/password login flow and admin-management
+    routes, which authenticate via the real session cookie rather than the
+    get_scope dependency override `as_user` uses."""
+    from app.auth import hash_password
+
+    def _make(name: str, email: str, password: str, is_admin: bool = False) -> User:
+        db = SessionLocal()
+        try:
+            user = User(
+                google_id=None,
+                password_hash=hash_password(password),
+                is_admin=is_admin,
+                email=email,
+                name=name,
+                avatar_url=None,
+                created_at="2026-01-01T00:00:00+00:00",
+                last_login_at="2026-01-01T00:00:00+00:00",
+            )
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+            db.expunge(user)
+            return user
         finally:
             db.close()
 
@@ -180,7 +215,6 @@ def shared_scope():
         return Scope(
             owner_type="user",
             owner_id=owner_scope.owner_id,
-            is_guest=False,
             user_id=actor_scope.user_id,
             user_name=actor_scope.user_name,
             user_email=actor_scope.user_email,

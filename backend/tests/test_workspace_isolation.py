@@ -92,21 +92,3 @@ def test_b_upload_log_does_not_show_a_uploads(client, make_user, as_user, upload
         log_b = client.get("/api/roads/upload-log", params={"page": 1, "page_size": 10})
         assert log_b.status_code == 200
         assert log_b.json()["total_records"] == 0
-
-
-def test_guest_and_signed_in_user_are_also_isolated(client, make_user, as_user, upload_fixture_as):
-    """Not just user-vs-user -- a signed-in account must never see a
-    guest's sandbox either, confirming the existing guest isolation still
-    holds now that owner_type for real accounts is 'user' instead of the
-    old shared 'workspace' value."""
-    from app.scope import Scope
-
-    user_a = make_user("Alice", "alice6@example.com")
-    guest_scope = Scope(owner_type="guest", owner_id="fake-guest-id-123", is_guest=True)
-
-    upload_fixture_as(guest_scope)
-
-    with as_user(user_a):
-        res = client.get("/api/roads")
-        assert res.status_code == 200
-        assert res.json() == []

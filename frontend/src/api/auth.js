@@ -24,6 +24,43 @@ export async function signInWithGoogle(idToken) {
   return handleResponse(res)
 }
 
+export async function signInWithPassword(email, password) {
+  const res = await fetch(`${BASE}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ email, password }),
+  })
+  return handleResponse(res)
+}
+
+export async function changePassword(currentPassword, newPassword) {
+  const res = await fetch(`${BASE}/change-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  })
+  return handleResponse(res)
+}
+
+// Self-service -- no email/employeeId/isAdmin here at all (see
+// MyProfileUpdateIn on the backend); those stay admin-only.
+export async function updateMyProfile({ firstName, middleName, lastName, department } = {}) {
+  const body = {}
+  if (firstName !== undefined) body.first_name = firstName
+  if (middleName !== undefined) body.middle_name = middleName
+  if (lastName !== undefined) body.last_name = lastName
+  if (department !== undefined) body.department = department
+  const res = await fetch(`${BASE}/me`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(body),
+  })
+  return handleResponse(res)
+}
+
 export async function fetchMe() {
   const res = await fetch(`${BASE}/me`, { credentials: 'include' })
   return handleResponse(res)

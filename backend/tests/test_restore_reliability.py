@@ -117,7 +117,7 @@ def test_claim_wait_path_replays_result_instead_of_expiring():
 
     db = SessionLocal()
     try:
-        scope = Scope(owner_type="guest", owner_id="pending-ops-test-guest", is_guest=True)
+        scope = Scope(owner_type="guest", owner_id="pending-ops-test-guest")
         token = pending_ops.create_pending(db, "restore", scope, {"hello": "world"})
 
         first_claim = pending_ops.claim(db, token, "restore")
@@ -155,7 +155,7 @@ def test_pending_operation_prune_removes_only_expired_pending_rows():
 
     db = SessionLocal()
     try:
-        scope = Scope(owner_type="guest", owner_id="pending-ops-prune-guest", is_guest=True)
+        scope = Scope(owner_type="guest", owner_id="pending-ops-prune-guest")
         fresh_token = pending_ops.create_pending(db, "restore", scope, {"a": 1})
         stale_token = pending_ops.create_pending(db, "restore", scope, {"b": 2})
 

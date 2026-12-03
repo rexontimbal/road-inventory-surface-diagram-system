@@ -150,6 +150,41 @@ def _migrate_road_id_to_section_id(conn):
     conn.exec_driver_sql("DROP TABLE roads_old")
 
 
+def _migrate_users_allow_password_accounts(conn):
+    """users.google_id was NOT NULL (every account used to be a Google
+    account) -- admin-created email/password accounts have no Google
+    identity, so it needs to become nullable. SQLite can't ALTER a column's
+    NOT NULL in place, so this rebuilds the table from the current model
+    metadata, same rename-rebuild-copy approach as the roads/road_segments
+    migrations above. google_id's UNIQUE constraint is inline on the column
+    (no separate named index to drop first), and every pre-existing row is
+    a Google account, so password_hash/is_admin backfill to NULL/0.
+
+    Unlike the roads/road_segments rebuild, OTHER tables (workspace_shares,
+    three separate FK columns) reference users.id -- SQLite rewrites their
+    FK clauses to point at `users_old` the moment `users` is renamed, which
+    would block the final DROP TABLE with a FOREIGN KEY constraint failure.
+    foreign_keys is toggled off for the duration, same technique already
+    used by _migrate_legacy_workspace_data below."""
+    from app.models import User  # local import -- avoids a load-order cycle
+
+    conn.commit()  # close out any open transaction -- PRAGMA is a no-op otherwise
+    conn.exec_driver_sql("PRAGMA foreign_keys = OFF")
+    conn.exec_driver_sql("ALTER TABLE users RENAME TO users_old")
+    User.__table__.create(conn)
+    conn.exec_driver_sql(
+        """
+        INSERT INTO users (id, google_id, password_hash, is_admin, must_change_password, email, name,
+                            avatar_url, created_at, last_login_at)
+        SELECT id, google_id, NULL, 0, 0, email, name, avatar_url, created_at, last_login_at
+        FROM users_old
+        """
+    )
+    conn.exec_driver_sql("DROP TABLE users_old")
+    conn.exec_driver_sql("PRAGMA foreign_keys = ON")
+    conn.commit()
+
+
 def _pg_table_columns(conn, table: str) -> set[str]:
     rows = conn.exec_driver_sql(
         "SELECT column_name FROM information_schema.columns WHERE table_name = %s",
@@ -306,6 +341,20 @@ def _ensure_schema_postgres():
             conn.exec_driver_sql("ALTER TABLE workspace_shares ADD COLUMN seen_at TEXT")
             conn.exec_driver_sql("ALTER TABLE workspace_shares ADD COLUMN last_change TEXT")
 
+        user_cols = _pg_table_columns(conn, "users")
+        if "password_hash" not in user_cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN password_hash TEXT")
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT FALSE")
+        if "must_change_password" not in user_cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT FALSE")
+        if "employee_id" not in user_cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN first_name TEXT")
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN middle_name TEXT")
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN last_name TEXT")
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN employee_id TEXT UNIQUE")
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN department TEXT")
+        conn.exec_driver_sql("ALTER TABLE users ALTER COLUMN google_id DROP NOT NULL")
+
         conn.commit()
 
 
@@ -461,6 +510,28 @@ def ensure_schema():
         if "seen_at" not in share_cols:
             conn.exec_driver_sql("ALTER TABLE workspace_shares ADD COLUMN seen_at TEXT")
             conn.exec_driver_sql("ALTER TABLE workspace_shares ADD COLUMN last_change TEXT")
+
+        user_rows = conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()
+        user_cols = {row[1] for row in user_rows}
+        google_id_notnull = next((row[3] for row in user_rows if row[1] == "google_id"), 0)
+        if google_id_notnull:
+            _migrate_users_allow_password_accounts(conn)
+            user_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}
+        if "password_hash" not in user_cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN password_hash TEXT")
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0")
+        if "must_change_password" not in user_cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 0")
+        if "employee_id" not in user_cols:
+            # SQLite's ALTER TABLE ADD COLUMN can't attach a UNIQUE
+            # constraint directly (unlike Postgres, see the other branch
+            # above) -- a separate unique index has the same effect.
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN first_name TEXT")
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN middle_name TEXT")
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN last_name TEXT")
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN employee_id TEXT")
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN department TEXT")
+            conn.exec_driver_sql("CREATE UNIQUE INDEX idx_users_employee_id ON users(employee_id)")
 
         # Commits (and so closes out) the schema-migration transaction above
         # before the legacy-data migration runs -- it needs to toggle

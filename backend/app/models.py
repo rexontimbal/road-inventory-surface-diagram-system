@@ -198,30 +198,70 @@ class PendingOperation(Base):
 
 
 class User(Base):
-    """A signed-in Google account."""
+    """A signed-in account -- either a Google account (google_id set,
+    password_hash None) or an admin-created email/password account
+    (password_hash set, google_id None). A unique constraint on google_id
+    still holds with it nullable: both SQLite and Postgres allow any number
+    of NULLs in a unique column."""
 
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    google_id = Column(String, nullable=False, unique=True)
+    google_id = Column(String, nullable=True, unique=True)
+    password_hash = Column(String, nullable=True)
+    # System-wide role (can manage every account) -- unrelated to
+    # Scope.role (owner/editor/viewer), which is a per-workspace sharing
+    # permission; deliberately not named `role` to avoid confusing the two.
+    is_admin = Column(Boolean, nullable=False, default=False)
     email = Column(String, nullable=False)
     name = Column(String, nullable=False)
     avatar_url = Column(String, nullable=True)
     created_at = Column(String, nullable=False)
     last_login_at = Column(String, nullable=False)
+    # Set when an admin creates this account (a system-generated temporary
+    # password was emailed to them) -- forces the change-password screen
+    # (see app/auth.py's require_password_changed) before anything else in
+    # the app is reachable. Never set for Google accounts.
+    must_change_password = Column(Boolean, nullable=False, default=False)
+    # Structured name parts, for admin tracking/filtering -- `name` above
+    # stays the authoritative always-populated display string (composed
+    # from these at create/edit time) so every existing place that already
+    # reads user.name keeps working unchanged. Nullable even though the
+    # admin-create form requires first/last: a Google sign-in only ever
+    # gives a single `name` string (no structured parts to split reliably
+    # across naming conventions), so these three are None for most Google
+    # accounts and that's expected, not a data-quality bug.
+    first_name = Column(String, nullable=True)
+    middle_name = Column(String, nullable=True)
+    last_name = Column(String, nullable=True)
+    # Office/employee ID -- optional at the DB level for the same reason
+    # (Google accounts have none), unique when present. Multiple NULLs are
+    # allowed under a UNIQUE constraint by both SQLite and Postgres, same
+    # as google_id above.
+    employee_id = Column(String, nullable=True, unique=True)
+    department = Column(String, nullable=True)
 
 
-class GuestSession(Base):
-    """One row per guest cookie. Tracks last_activity_at so the periodic
-    cleanup job (app/scope.py) can find and delete guests idle past
-    GUEST_DATA_TTL_MINUTES, along with whatever roads/segments/log entries
-    they own."""
+class AdminAuditLogEntry(Base):
+    """One row per admin-management action (create/update/delete a user
+    account) -- distinct from UploadLogEntry, which tracks road-data
+    actions. No FK on actor/target user ids (same reasoning as
+    UploadLogEntry.user_id): a deleted account must not make its own audit
+    trail disappear or fail to write."""
 
-    __tablename__ = "guest_sessions"
+    __tablename__ = "admin_audit_log"
 
-    guest_id = Column(String, primary_key=True)
-    created_at = Column(String, nullable=False)
-    last_activity_at = Column(String, nullable=False)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    timestamp = Column(String, nullable=False)
+    action = Column(String, nullable=False)  # "create_user" | "update_user" | "delete_user"
+    actor_user_id = Column(Integer, nullable=True)
+    actor_name = Column(String, nullable=True)
+    target_user_id = Column(Integer, nullable=True)
+    target_email = Column(String, nullable=True)
+    # JSON-encoded list of {"field": ..., "old": ..., "new": ...} dicts --
+    # same shape/reasoning as UploadLogEntry.details_json (always read/
+    # written as a whole with its parent row).
+    changes_json = Column(Text, nullable=False, default="[]")
 
 
 class WorkspaceShare(Base):

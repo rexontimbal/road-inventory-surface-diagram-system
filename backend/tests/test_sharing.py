@@ -150,7 +150,14 @@ def test_removed_user_loses_access_immediately(client, make_user, as_user):
     assert roads_after.json() == []  # back to their own (empty) workspace, not an error
 
 
-def test_pending_invite_activates_on_first_sign_in(client, make_user, as_user, monkeypatch):
+def test_pending_invite_activates_on_first_sign_in(client, make_user, make_password_user, as_user, monkeypatch):
+    """Admin creates the invitee's account up front (see auth_google's
+    "link-only, not sign-up" policy -- Google can no longer mint a new
+    account on its own), then they link Google to it on first sign-in; the
+    pending invite activates exactly the same way it would have for a
+    password sign-in. The Google claims' name ("New Person") overwriting
+    the admin-chosen placeholder name is deliberate -- linking always syncs
+    name/avatar from the verified Google identity."""
     owner = make_user("Owner4", "owner-pending-test@example.com")
 
     with as_user(owner):
@@ -161,18 +168,25 @@ def test_pending_invite_activates_on_first_sign_in(client, make_user, as_user, m
     assert share_res.json()["pending"] is True
     share_id = share_res.json()["id"]
 
+    # Admin creates the account AFTER the invite was sent -- still pending
+    # until the invitee actually signs in (create_user doesn't touch
+    # WorkspaceShare rows).
+    make_password_user("Placeholder Name", "newperson-pending-test@example.com", "newperson-pending-password")
+
     def fake_verify_google_id_token(token):
         return {
             "sub": "google-id-newperson-pending-test",
             "email": "newperson-pending-test@example.com",
             "name": "New Person",
             "picture": None,
+            "email_verified": True,
         }
 
     monkeypatch.setattr("app.routers.auth.verify_google_id_token", fake_verify_google_id_token)
     signin_res = client.post("/api/auth/google", json={"id_token": "fake-token-not-checked"})
     assert signin_res.status_code == 200
     new_user_id = signin_res.json()["user"]["id"]
+    assert signin_res.json()["user"]["must_change_password"] is False
 
     with as_user(owner):
         shares_res = client.get("/api/workspace/shares")

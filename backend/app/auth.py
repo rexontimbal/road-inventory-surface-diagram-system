@@ -1,9 +1,12 @@
+import hashlib
+import hmac
 import os
+import secrets
 import time
 import uuid
 
 import jwt
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from sqlalchemy.orm import Session
@@ -11,6 +14,60 @@ from sqlalchemy.orm import Session
 from app import config  # noqa: F401 -- loads backend/.env before the os.environ reads below
 from app.db import get_db
 from app.models import User
+
+# PBKDF2-HMAC-SHA256, not bcrypt/passlib -- this project already avoided a
+# native-DLL dependency once (openpyxl over pandas, see README) because this
+# machine's Application Control policy blocks unapproved compiled binaries;
+# bcrypt ships a C extension and risks the same problem, while
+# hashlib.pbkdf2_hmac is pure stdlib. Iteration count matches Django's
+# current default (a well-reviewed, actively-maintained reference point).
+_PBKDF2_ITERATIONS = 260_000
+_PBKDF2_ALGORITHM = "pbkdf2_sha256"
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), _PBKDF2_ITERATIONS)
+    return f"{_PBKDF2_ALGORITHM}${_PBKDF2_ITERATIONS}${salt}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    """Constant-time compare via hmac.compare_digest -- a naive `==` on the
+    computed vs. stored hex digest would leak timing information about how
+    many leading bytes matched."""
+    try:
+        algorithm, iterations_str, salt, hash_hex = stored.split("$")
+    except ValueError:
+        return False
+    if algorithm != _PBKDF2_ALGORITHM:
+        return False
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), int(iterations_str))
+    return hmac.compare_digest(digest.hex(), hash_hex)
+
+
+_TEMP_PASSWORD_CATEGORIES = [
+    "ABCDEFGHJKLMNPQRSTUVWXYZ",  # uppercase, no I/O (easy to misread when relayed by hand)
+    "abcdefghijkmnpqrstuvwxyz",  # lowercase, no l
+    "23456789",  # digits, no 0/1
+    "!@#$%^&*",
+]
+
+
+def generate_temp_password(length: int = 12) -> str:
+    """Random temporary password for an admin-created account -- always
+    includes at least one character from each category above (never left to
+    chance the way a single `secrets.choice` over one big alphabet would),
+    shuffled so the fixed categories aren't predictably positioned."""
+    chars = [secrets.choice(cat) for cat in _TEMP_PASSWORD_CATEGORIES]
+    all_chars = "".join(_TEMP_PASSWORD_CATEGORIES)
+    chars += [secrets.choice(all_chars) for _ in range(length - len(chars))]
+    # Fisher-Yates using secrets.randbelow -- random.shuffle is not
+    # cryptographically strong, and this password is the one credential a
+    # brand-new account has until its first sign-in.
+    for i in range(len(chars) - 1, 0, -1):
+        j = secrets.randbelow(i + 1)
+        chars[i], chars[j] = chars[j], chars[i]
+    return "".join(chars)
 
 SESSION_COOKIE_NAME = "session"
 SESSION_TTL_SECONDS = 7 * 24 * 60 * 60  # 7 days
@@ -83,3 +140,28 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
     if user_id is None:
         return None
     return db.query(User).filter(User.id == user_id).first()
+
+
+def require_password_changed(user: User) -> None:
+    """Blocks every protected route (get_scope, require_admin,
+    workspace.py's _require_signed_in_user) for an account still on its
+    system-generated temporary password -- the frontend gates on
+    MeOut.user.must_change_password and routes straight to the change-
+    password screen, but that's advisory; this is what actually enforces it
+    server-side, same "never trust the frontend alone" reasoning as every
+    other authorization check in this app."""
+    if user.must_change_password:
+        raise HTTPException(status_code=403, detail="You must change your password before continuing")
+
+
+def require_admin(user: User | None = Depends(get_current_user)) -> User:
+    """FastAPI dependency for admin-only routes (routers/admin.py): 401 if
+    signed out, 403 if signed in but not an admin -- is_admin is a system-
+    wide role, unrelated to Scope.role (owner/editor/viewer), which is a
+    per-workspace sharing permission."""
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+    require_password_changed(user)
+    return user

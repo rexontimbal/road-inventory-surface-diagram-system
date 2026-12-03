@@ -20,18 +20,23 @@ def _login_as(client, scope):
 
 def _fake_google_verify(sub, email, name):
     def fn(token):
-        return {"sub": sub, "email": email, "name": name, "picture": None}
+        return {"sub": sub, "email": email, "name": name, "picture": None, "email_verified": True}
 
     return fn
 
 
-def test_pending_invite_then_first_sign_in_counts_as_one_unseen(client, make_user, as_user, monkeypatch):
+def test_pending_invite_then_first_sign_in_counts_as_one_unseen(client, make_user, make_password_user, as_user):
     """The share row is created (and already correctly unseen) BEFORE the
-    invited person has ever signed in -- POST /api/auth/google's activation
-    only sets user_id on that row, so it must still read as a brand new
-    notification the moment they do. This was never actually broken (see
-    the sibling test below for the real regression), but it's the scenario
-    from the bug report and worth locking in directly."""
+    invited person has ever signed in -- sign-in's pending-invite
+    activation only sets user_id on that row, so it must still read as a
+    brand new notification the moment they do. This was never actually
+    broken (see the sibling test below for the real regression), but it's
+    the scenario from the bug report and worth locking in directly.
+
+    The invited person's account is admin-created up front (password_hash
+    set, no google_id) -- sign-in is no longer what MINTS an account (see
+    auth_google's "link-only, not sign-up" policy), just what activates a
+    pending invite already waiting for that email."""
     owner = make_user("Owner-Pending", "owner-pending-notif@example.com")
 
     with as_user(owner):
@@ -40,11 +45,15 @@ def test_pending_invite_then_first_sign_in_counts_as_one_unseen(client, make_use
         )
     assert share_res.json()["pending"] is True
 
-    monkeypatch.setattr(
-        "app.routers.auth.verify_google_id_token",
-        _fake_google_verify("google-id-pending-notif", "newperson-pending-notif@example.com", "New Person"),
+    # Admin creates the account AFTER the invite was sent -- still pending
+    # until the invitee actually signs in (create_user doesn't touch
+    # WorkspaceShare rows).
+    make_password_user("New Person", "newperson-pending-notif@example.com", "newperson-pending-password")
+
+    signin_res = client.post(
+        "/api/auth/login",
+        json={"email": "newperson-pending-notif@example.com", "password": "newperson-pending-password"},
     )
-    signin_res = client.post("/api/auth/google", json={"id_token": "fake-token"})
     assert signin_res.status_code == 200
     new_user_id = signin_res.json()["user"]["id"]
 
@@ -56,7 +65,7 @@ def test_pending_invite_then_first_sign_in_counts_as_one_unseen(client, make_use
 
 
 def test_signing_in_as_a_different_account_does_not_leak_the_previous_ones_notifications(
-    client, make_user, as_user, monkeypatch
+    client, make_user, make_password_user, as_user, monkeypatch
 ):
     """THE regression: two real Google accounts signed into the same
     browser, one after another, without the second one ever touching the
@@ -68,9 +77,15 @@ def test_signing_in_as_a_different_account_does_not_leak_the_previous_ones_notif
     POST /api/auth/google must also clear any active_workspace cookie left
     behind by whoever was signed in before -- otherwise account_b's very
     first /workspace/context read resolves into account_a's last-viewed
-    workspace by cookie alone, before account_b has done anything at all."""
+    workspace by cookie alone, before account_b has done anything at all.
+
+    account_b's account is admin-created up front (see auth_google's
+    "link-only, not sign-up" policy) -- Google here is just how they
+    AUTHENTICATE it, same as a real user linking Google to a temp-password
+    account from the onboarding flow."""
     owner = make_user("Owner-Leak", "owner-leak-notif@example.com")
     account_a = make_user("Account-A-Leak", "a-leak-notif@example.com")
+    make_password_user("Account-B-Leak", "b-leak-notif@example.com", "account-b-leak-password")
 
     with as_user(owner):
         client.post("/api/workspace/shares", json={"email": "a-leak-notif@example.com", "role": "editor"})

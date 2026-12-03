@@ -1,22 +1,11 @@
-import os
-import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
-from app.auth import LOCAL_HOSTNAMES, get_current_user
 from app.db import get_db
-from app.models import WORKSPACE_OWNER_ID, GuestSession, Road, UploadLogEntry, User, WorkspaceShare
-
-GUEST_COOKIE_NAME = "guest_id"
-GUEST_DATA_TTL_MINUTES = int(os.environ.get("GUEST_DATA_TTL_MINUTES", "15"))
-GUEST_CLEANUP_INTERVAL_MINUTES = int(os.environ.get("GUEST_CLEANUP_INTERVAL_MINUTES", "5"))
-# 30 days -- long enough that the guest_id cookie itself basically never
-# expires during normal use; the actual data lifetime is GUEST_DATA_TTL_MINUTES,
-# enforced by the cleanup job below, completely independent of this cookie.
-GUEST_COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
+from app.auth import LOCAL_HOSTNAMES, get_current_user, require_password_changed
+from app.models import WORKSPACE_OWNER_ID, User, WorkspaceShare
 
 # Which workspace a signed-in user is currently viewing -- "my own" (no
 # cookie) or someone else's shared-with-me workspace (their user id, as a
@@ -39,14 +28,12 @@ def normalize_email(email: str) -> str:
 
 @dataclass(frozen=True)
 class Scope:
-    owner_type: str  # "user" | "guest" (plus the legacy "workspace", only
-    # ever read from pre-existing rows -- no live request produces it anymore)
-    owner_id: str | None  # guest_id for guest scope, str(<workspace owner's user id>) for a signed-in user
-    is_guest: bool
-    # The signed-in user who made THIS request, for "who did it" logging --
-    # None for a guest. Stays the real caller even when owner_id points at
-    # someone else's shared workspace (an Editor's actions are logged under
-    # the Editor's own name, in the OWNER's history -- see user_kwargs).
+    owner_type: str  # "user" (plus the legacy "workspace"/"guest", only ever
+    # read from pre-existing rows -- no live request produces either anymore)
+    owner_id: str | None  # str(<workspace owner's user id>) for a signed-in user
+    # Stays the real caller even when owner_id points at someone else's
+    # shared workspace (an Editor's actions are logged under the Editor's
+    # own name, in the OWNER's history -- see user_kwargs).
     user_id: int | None = None
     user_name: str | None = None
     user_email: str | None = None
@@ -78,7 +65,6 @@ def _resolve_active_workspace(request: Request, db: Session, user: User) -> Scop
     own_scope = Scope(
         owner_type="user",
         owner_id=str(user.id),
-        is_guest=False,
         user_id=user.id,
         user_name=user.name,
         user_email=user.email,
@@ -110,7 +96,6 @@ def _resolve_active_workspace(request: Request, db: Session, user: User) -> Scop
     return Scope(
         owner_type="user",
         owner_id=str(active_owner_id),
-        is_guest=False,
         user_id=user.id,
         user_name=user.name,
         user_email=user.email,
@@ -122,44 +107,18 @@ def _resolve_active_workspace(request: Request, db: Session, user: User) -> Scop
     )
 
 
-def get_scope(request: Request, response: Response, db: Session = Depends(get_db)) -> Scope:
-    """FastAPI dependency resolving which data a request can see/write:
-    - A signed-in user -> their own workspace by default (owner_id =
-      str(user.id)), or -- if the active_workspace cookie names a workspace
-      shared with them -- that workspace instead, with role set to the
-      grant's role. See _resolve_active_workspace for the exact fallback
-      rules.
-    - Anyone else -> their own private "guest" sandbox, identified by a
-      random cookie, created on first visit and refreshed (last_activity_at)
-      on every request so the TTL cleanup job measures idle time correctly."""
+def get_scope(request: Request, db: Session = Depends(get_db)) -> Scope:
+    """FastAPI dependency resolving which data a request can see/write. The
+    system is sign-in only -- a signed-in user gets their own workspace by
+    default (owner_id = str(user.id)), or -- if the active_workspace cookie
+    names a workspace shared with them -- that workspace instead, with role
+    set to the grant's role (see _resolve_active_workspace for the exact
+    fallback rules). Anyone else is rejected outright."""
     user = get_current_user(request, db)
-    if user is not None:
-        return _resolve_active_workspace(request, db, user)
-
-    now_iso = datetime.now(timezone.utc).isoformat()
-    guest_id = request.cookies.get(GUEST_COOKIE_NAME)
-    session_row = db.query(GuestSession).filter(GuestSession.guest_id == guest_id).first() if guest_id else None
-
-    if session_row is None:
-        # No cookie, or the cookie points at a session the cleanup job
-        # already reaped -- either way, start a fresh one.
-        guest_id = secrets.token_hex(16)
-        db.add(GuestSession(guest_id=guest_id, created_at=now_iso, last_activity_at=now_iso))
-        db.commit()
-        response.set_cookie(
-            GUEST_COOKIE_NAME,
-            guest_id,
-            httponly=True,
-            secure=request.url.hostname not in LOCAL_HOSTNAMES,
-            samesite="lax",
-            path="/",
-            max_age=GUEST_COOKIE_MAX_AGE_SECONDS,
-        )
-    else:
-        session_row.last_activity_at = now_iso
-        db.commit()
-
-    return Scope(owner_type="guest", owner_id=guest_id, is_guest=True)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    require_password_changed(user)
+    return _resolve_active_workspace(request, db, user)
 
 
 def _db_owner_id(scope: Scope) -> str:
@@ -208,8 +167,7 @@ def user_kwargs(scope: Scope) -> dict:
 
 def require_editor(scope: Scope) -> None:
     """Raises 403 unless the caller can write to the active workspace
-    (owner or editor). Guests are always "owner" of their own sandbox, so
-    this never blocks guest actions."""
+    (owner or editor)."""
     if scope.role not in ("owner", "editor"):
         raise HTTPException(status_code=403, detail="View-only access")
 
@@ -236,23 +194,3 @@ def set_active_workspace_cookie(request: Request, response: Response, owner_user
         path="/",
         max_age=ACTIVE_WORKSPACE_COOKIE_MAX_AGE_SECONDS,
     )
-
-
-def cleanup_expired_guests(db: Session) -> int:
-    """Deletes every guest session idle past GUEST_DATA_TTL_MINUTES, along
-    with their roads (segments cascade via the FK), and their upload-log
-    entries. Returns how many guest sessions were reaped. Called both by the
-    periodic background task (app/main.py) and opportunistically so a very
-    long-idle backend (dev reload, etc.) doesn't accumulate a huge backlog
-    before the next timer tick."""
-    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=GUEST_DATA_TTL_MINUTES)).isoformat()
-    expired = db.query(GuestSession).filter(GuestSession.last_activity_at < cutoff).all()
-    for session_row in expired:
-        db.query(Road).filter(Road.owner_type == "guest", Road.owner_id == session_row.guest_id).delete()
-        db.query(UploadLogEntry).filter(
-            UploadLogEntry.owner_type == "guest", UploadLogEntry.owner_id == session_row.guest_id
-        ).delete()
-        db.delete(session_row)
-    if expired:
-        db.commit()
-    return len(expired)

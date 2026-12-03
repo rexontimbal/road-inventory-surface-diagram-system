@@ -1,7 +1,6 @@
-import asyncio
-import contextlib
 import logging
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -10,9 +9,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import FileResponse, JSONResponse
 
 from app import config  # noqa: F401 -- loads backend/.env before the os.environ reads below (this app, db, auth)
+from app.auth import hash_password
 from app.db import IS_SQLITE, Base, SessionLocal, engine, ensure_schema
-from app.routers import auth, backup, guest, roads, workspace
-from app.scope import GUEST_CLEANUP_INTERVAL_MINUTES, cleanup_expired_guests
+from app.email_utils import EMAIL_CONFIGURED
+from app.models import User
+from app.routers import admin, auth, backup, roads, workspace
 
 Base.metadata.create_all(bind=engine)
 ensure_schema()
@@ -23,40 +24,49 @@ SESSION_SECRET_CONFIGURED = bool(os.environ.get("SESSION_SECRET"))
 # safe to leave in production logs.
 print(f"GOOGLE_CLIENT_ID configured: {'yes' if GOOGLE_CLIENT_ID_CONFIGURED else 'no'}")
 print(f"SESSION_SECRET configured: {'yes' if SESSION_SECRET_CONFIGURED else 'no'}")
-
-async def _guest_cleanup_loop():
-    """Runs for the lifetime of the process, reaping guest data idle past
-    GUEST_DATA_TTL_MINUTES -- once immediately on startup (so a restart
-    during testing with a short TTL doesn't leave stale data sitting until
-    the first tick), then every GUEST_CLEANUP_INTERVAL_MINUTES after that. A
-    fresh session is opened per tick (not reused across sleeps) since this
-    is a long-lived background loop, not a per-request session."""
-    interval_seconds = GUEST_CLEANUP_INTERVAL_MINUTES * 60
-    while True:
-        db = SessionLocal()
-        try:
-            reaped = cleanup_expired_guests(db)
-            if reaped:
-                print(f"Guest cleanup: removed {reaped} expired guest session(s)")
-        except Exception as exc:  # noqa: BLE001 -- a bad tick must not kill the loop
-            print(f"Guest cleanup tick failed: {exc}")
-        finally:
-            db.close()
-        await asyncio.sleep(interval_seconds)
+print(f"SMTP (welcome emails) configured: {'yes' if EMAIL_CONFIGURED else 'no'}")
 
 
-@contextlib.asynccontextmanager
-async def lifespan(app: FastAPI):
-    task = asyncio.create_task(_guest_cleanup_loop())
+def _ensure_bootstrap_admin():
+    """Creates the first admin account from ADMIN_EMAIL/ADMIN_PASSWORD, only
+    if no account with that email exists yet -- solves the chicken-and-egg
+    problem of needing an admin to create the first admin. Idempotent and
+    silent on every later startup (never overwrites an already-existing
+    admin's password, so it's safe to leave these env vars set permanently),
+    same philosophy as GOOGLE_CLIENT_ID/SESSION_SECRET above."""
+    email = os.environ.get("ADMIN_EMAIL")
+    password = os.environ.get("ADMIN_PASSWORD")
+    if not email or not password:
+        return
+    from app.scope import normalize_email  # local import -- avoids a load-order cycle
+
+    db = SessionLocal()
     try:
-        yield
+        email = normalize_email(email)
+        if db.query(User).filter(User.email == email).first() is not None:
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        db.add(
+            User(
+                google_id=None,
+                password_hash=hash_password(password),
+                is_admin=True,
+                email=email,
+                name="Admin",
+                avatar_url=None,
+                created_at=now,
+                last_login_at=now,
+            )
+        )
+        db.commit()
+        print(f"Bootstrap admin created: {email}")
     finally:
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        db.close()
 
 
-app = FastAPI(title="Road Inventory & Surface Diagram System", lifespan=lifespan)
+_ensure_bootstrap_admin()
+
+app = FastAPI(title="Road Inventory & Surface Diagram System")
 
 app.add_middleware(
     CORSMiddleware,
@@ -74,8 +84,8 @@ app.add_middleware(
 app.include_router(roads.router)
 app.include_router(backup.router)
 app.include_router(auth.router)
-app.include_router(guest.router)
 app.include_router(workspace.router)
+app.include_router(admin.router)
 
 _logger = logging.getLogger("app")
 
@@ -100,6 +110,7 @@ def health():
     return {
         "status": "ok",
         "auth_configured": GOOGLE_CLIENT_ID_CONFIGURED,
+        "email_configured": EMAIL_CONFIGURED,
         # Lets a deploy be confirmed as actually using the configured
         # DATABASE_URL (Postgres) rather than silently falling back to the
         # local SQLite file -- no secret in this, just which engine.
