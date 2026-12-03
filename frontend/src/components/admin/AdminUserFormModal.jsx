@@ -325,11 +325,6 @@ export default function AdminUserFormModal({ mode, user, onClose, onSubmit, auto
             />
           </div>
 
-          {role === 'admin' && (
-            <p className="admin-warning-banner">
-              This grants full admin access — they'll be able to manage every account, including other admins.
-            </p>
-          )}
 
           <div className="admin-form-modal-actions">
             <button type="button" className="modal-btn modal-btn-cancel" onClick={onClose} disabled={submitting}>
