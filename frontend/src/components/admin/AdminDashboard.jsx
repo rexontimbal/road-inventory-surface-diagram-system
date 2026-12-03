@@ -350,7 +350,6 @@ function TrendChart({ title, countsByDay }) {
 
   const max = Math.max(1, ...days.map((d) => d.count))
   const total = days.reduce((sum, d) => sum + d.count, 0)
-  const nonZeroDays = days.filter((d) => d.count > 0).length
   const gradientId = useMemo(
     () => `trend-gradient-${title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`,
     [title]
@@ -371,7 +370,7 @@ function TrendChart({ title, countsByDay }) {
         <span className="admin-chart-title">{title}</span>
         <span className="admin-chart-total">{total} in last 30 days</span>
       </div>
-      {nonZeroDays <= 1 ? (
+      {total === 0 ? (
         <div className="admin-chart-empty">
           <svg viewBox="0 0 300 60" className="admin-chart-svg" preserveAspectRatio="none" aria-hidden="true">
             <line x1="0" y1="54" x2="300" y2="54" stroke="var(--border-strong)" strokeWidth="1.5" strokeDasharray="4 5" />
@@ -390,6 +389,20 @@ function TrendChart({ title, countsByDay }) {
           <path d={lineD} className="admin-chart-line" fill="none" strokeLinejoin="round" strokeLinecap="round">
             <title>{title}</title>
           </path>
+          {/* Marker dots on every day that actually has data -- a flat 30-day
+              line with one tiny step (or a single data point total) is easy
+              to miss otherwise, since the line itself only visibly moves at
+              those points. */}
+          {points
+            .map((p, i) => ({ p, count: days[i].count, key: days[i].key }))
+            .filter((x) => x.count > 0)
+            .map((x) => (
+              <circle key={x.key} cx={x.p.x} cy={x.p.y} r="2.6" className="admin-chart-dot">
+                <title>
+                  {x.key}: {x.count}
+                </title>
+              </circle>
+            ))}
         </svg>
       )}
     </div>

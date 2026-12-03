@@ -4211,7 +4211,11 @@ tbody tr:hover .row-edit-btn,
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  color: var(--text-muted);
+  /* Overrides the generic `thead th` rule's white text with var(--text-muted)
+     used to land here -- but this table's header background (also from that
+     generic rule, #10131a) is near-black regardless of theme, so muted gray
+     on it reads as barely legible. White is correct in both themes. */
+  color: #ffffff;
   border-bottom: 1px solid var(--border);
 }
 .admin-table td {
@@ -4700,6 +4704,11 @@ tbody tr:hover .row-edit-btn,
 .admin-chart-line {
   stroke: #8b5cf6;
   stroke-width: 2;
+}
+.admin-chart-dot {
+  fill: #8b5cf6;
+  stroke: var(--surface);
+  stroke-width: 1.2;
 }
 .admin-chart-empty {
   display: flex;
@@ -5218,17 +5227,24 @@ tbody tr:hover .row-edit-btn,
 }
 
 /* ===== Toast pill =====
-   ONE design, used in both places a toast can render: docked in the header
-   (.app-header-toast-slot, every width outside fullscreen) and the centered
-   top stack inside fullscreen (.toast-stack, which has no header to dock
-   into). Dark glass pill, NOT theme-reactive (fixed dark surface + white/
-   slate text regardless of the app's own light/dark tokens) -- it reads as
-   part of the header's own dark chrome rather than a floating light-mode
-   card dropped on top of it. Sized to its content (inline-flex, no forced
+   ONE design, used in both places a toast can render: docked in the main
+   workspace header (.app-header-toast-slot, every width outside fullscreen)
+   and the centered top stack (.toast-stack) everywhere else that header
+   isn't mounted -- true fullscreen diagram view, the Admin Dashboard, and
+   the Login/Change-password pages. Pinned near the very top of the
+   viewport and centered horizontally so every variant (success/danger/
+   warning/info) lands in the same spot regardless of which page fired it;
+   z-index comfortably clears both the app header (z-index 40) and ten
+   levels of stacked modals (see modalStack.js's BASE_Z/Z_STEP). New
+   toasts stack downward from the top via flex-direction: column. Dark
+   glass pill, NOT theme-reactive (fixed dark surface + white/slate text
+   regardless of the app's own light/dark tokens) -- it reads as part of
+   the header's own dark chrome rather than a floating light-mode card
+   dropped on top of it. Sized to its content (inline-flex, no forced
    width) so a short message renders as a short pill, not a wide bar. */
 .toast-stack {
   position: fixed;
-  top: 80px;
+  top: 1rem;
   left: 50%;
   transform: translateX(-50%);
   z-index: 1100;
