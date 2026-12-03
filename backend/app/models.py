@@ -264,6 +264,27 @@ class AdminAuditLogEntry(Base):
     changes_json = Column(Text, nullable=False, default="[]")
 
 
+class SystemSettings(Base):
+    """Single-row table (id is always 1) for admin-configurable system
+    behavior -- currently just the Employee ID auto-generation policy. A
+    dedicated table rather than a generic key-value/JSON blob because
+    there's exactly one small, fixed set of fields right now; that would
+    just add a serialize/validate step with no real flexibility benefit at
+    this size. Row is created lazily on first read/write (see
+    routers/admin.py's _get_or_create_settings), not at startup, so a
+    fresh deploy doesn't need its own bootstrap step alongside the admin
+    account's."""
+
+    __tablename__ = "system_settings"
+
+    id = Column(Integer, primary_key=True, default=1)
+    auto_generate_employee_id = Column(Boolean, nullable=False, default=False)
+    # "realtime" -> use the server's current year at generation time;
+    # "fixed" -> always use employee_id_fixed_year.
+    employee_id_year_mode = Column(String, nullable=False, default="realtime")
+    employee_id_fixed_year = Column(Integer, nullable=True)
+
+
 class WorkspaceShare(Base):
     """Grants one other Google account Viewer/Editor access to a workspace
     owner's data (Google-Sheets-style sharing) -- the owner themselves needs

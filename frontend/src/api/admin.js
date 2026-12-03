@@ -57,7 +57,9 @@ export async function createUser({ firstName, middleName, lastName, employeeId, 
       first_name: firstName,
       middle_name: middleName || null,
       last_name: lastName,
-      employee_id: employeeId,
+      // null when auto-generate is on -- the backend generates one instead
+      // of requiring the admin to type it (see SystemSettings).
+      employee_id: employeeId || null,
       email,
       department: department || null,
       is_admin: isAdmin,
@@ -96,5 +98,31 @@ export async function resetPassword(userId) {
 
 export async function deleteUser(userId) {
   const res = await fetch(`${BASE}/users/${userId}`, { method: 'DELETE', credentials: 'include' })
+  return handleResponse(res)
+}
+
+// A likely-unique id for the Add Account form to show while auto-generate
+// is on -- purely a preview, see routers/admin.py's preview_employee_id.
+// create_user always generates (and re-checks) its own at submit time, so
+// a stale/colliding preview is harmless, never a saved duplicate.
+export async function previewEmployeeId() {
+  const res = await fetch(`${BASE}/settings/preview-employee-id`, { credentials: 'include' })
+  return handleResponse(res)
+}
+
+export async function fetchSettings() {
+  const res = await fetch(`${BASE}/settings`, { credentials: 'include' })
+  return handleResponse(res)
+}
+
+// `patch` is applied server-side as a partial update (only the keys present
+// are changed) -- see SystemSettingsUpdateIn on the backend.
+export async function updateSettings(patch) {
+  const res = await fetch(`${BASE}/settings`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(patch),
+  })
   return handleResponse(res)
 }

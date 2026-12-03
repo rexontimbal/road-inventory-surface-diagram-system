@@ -417,6 +417,153 @@ def test_admin_cannot_reset_password_for_google_only_account(client, make_passwo
     assert res.status_code == 400
 
 
+def test_settings_defaults_and_requires_admin(client, make_password_user):
+    anon_res = client.get("/api/admin/settings")
+    assert anon_res.status_code == 401
+
+    make_password_user("Settings Admin", "settings-admin@example.com", "settings-admin-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "settings-admin@example.com", "password": "settings-admin-password"})
+
+    res = client.get("/api/admin/settings")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["auto_generate_employee_id"] is False
+    assert body["employee_id_year_mode"] == "realtime"
+    assert body["employee_id_fixed_year"] is None
+
+
+def test_settings_update_persists(client, make_password_user):
+    make_password_user("Settings Admin Two", "settings-admin-2@example.com", "settings-admin-2-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "settings-admin-2@example.com", "password": "settings-admin-2-password"})
+
+    res = client.patch(
+        "/api/admin/settings",
+        json={"auto_generate_employee_id": True, "employee_id_year_mode": "fixed", "employee_id_fixed_year": 2030},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["auto_generate_employee_id"] is True
+    assert body["employee_id_year_mode"] == "fixed"
+    assert body["employee_id_fixed_year"] == 2030
+
+    # Persists across a fresh read, not just echoed back from the PATCH.
+    reread = client.get("/api/admin/settings")
+    assert reread.json() == body
+
+
+def test_create_user_auto_generates_employee_id_with_realtime_year(client, make_password_user):
+    from datetime import datetime, timezone
+
+    make_password_user("Autogen Admin", "autogen-admin@example.com", "autogen-admin-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "autogen-admin@example.com", "password": "autogen-admin-password"})
+
+    # Sets year_mode explicitly too -- the settings row is a single shared
+    # singleton across this whole test file's DB (see conftest.py), so an
+    # earlier test leaving it on "fixed" must not leak into this one.
+    toggle_res = client.patch(
+        "/api/admin/settings", json={"auto_generate_employee_id": True, "employee_id_year_mode": "realtime"}
+    )
+    assert toggle_res.json()["employee_id_year_mode"] == "realtime"
+
+    # employee_id omitted entirely -- the field is optional precisely for
+    # this case.
+    create_res = client.post(
+        "/api/admin/users",
+        json={"first_name": "Auto", "last_name": "Generated", "email": "auto-generated@example.com"},
+    )
+    assert create_res.status_code == 200
+    employee_id = create_res.json()["employee_id"]
+    year = str(datetime.now(timezone.utc).year)
+    assert employee_id.startswith(f"{year}-")
+    assert len(employee_id) == len(year) + 5  # "YYYY-" + 4 digits
+    assert employee_id[len(year) + 1 :].isdigit()
+
+
+def test_create_user_auto_generates_employee_id_with_fixed_year(client, make_password_user):
+    make_password_user("Autogen Admin Two", "autogen-admin-2@example.com", "autogen-admin-2-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "autogen-admin-2@example.com", "password": "autogen-admin-2-password"})
+
+    client.patch(
+        "/api/admin/settings",
+        json={"auto_generate_employee_id": True, "employee_id_year_mode": "fixed", "employee_id_fixed_year": 2030},
+    )
+
+    create_res = client.post(
+        "/api/admin/users",
+        json={"first_name": "Fixed", "last_name": "Year", "email": "fixed-year@example.com"},
+    )
+    assert create_res.status_code == 200
+    assert create_res.json()["employee_id"].startswith("2030-")
+
+    # A manually-supplied employee_id is ignored (overwritten by the
+    # generator) while auto-generate is on -- not silently accepted as-is.
+    create_res_2 = client.post(
+        "/api/admin/users",
+        json={
+            "first_name": "Ignored",
+            "last_name": "Manual",
+            "employee_id": "MANUAL-ID-123",
+            "email": "ignored-manual@example.com",
+        },
+    )
+    assert create_res_2.status_code == 200
+    assert create_res_2.json()["employee_id"] != "MANUAL-ID-123"
+    assert create_res_2.json()["employee_id"].startswith("2030-")
+
+
+def test_create_user_without_auto_generate_still_requires_employee_id(client, make_password_user):
+    make_password_user("Manual Admin", "manual-admin@example.com", "manual-admin-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "manual-admin@example.com", "password": "manual-admin-password"})
+    # Explicit, not assumed -- an earlier test in this shared-DB file may
+    # have left auto-generate on.
+    client.patch("/api/admin/settings", json={"auto_generate_employee_id": False})
+
+    res = client.post(
+        "/api/admin/users",
+        json={"first_name": "No", "last_name": "Id", "email": "no-id@example.com"},
+    )
+    assert res.status_code == 400
+    assert res.json()["detail"] == "Employee ID is required"
+
+
+def test_preview_employee_id_requires_auto_generate_enabled(client, make_password_user):
+    make_password_user("Preview Admin", "preview-admin@example.com", "preview-admin-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "preview-admin@example.com", "password": "preview-admin-password"})
+    client.patch("/api/admin/settings", json={"auto_generate_employee_id": False})
+
+    res = client.get("/api/admin/settings/preview-employee-id")
+    assert res.status_code == 400
+
+
+def test_preview_employee_id_returns_a_candidate_and_does_not_reserve_it(client, make_password_user):
+    """The preview is read-only -- calling it repeatedly never creates a
+    user or otherwise consumes/reserves the id, and create_user's own
+    generation is independent of whatever was last previewed."""
+    from datetime import datetime, timezone
+
+    make_password_user("Preview Admin Two", "preview-admin-2@example.com", "preview-admin-2-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "preview-admin-2@example.com", "password": "preview-admin-2-password"})
+    client.patch("/api/admin/settings", json={"auto_generate_employee_id": True, "employee_id_year_mode": "realtime"})
+
+    preview_res = client.get("/api/admin/settings/preview-employee-id")
+    assert preview_res.status_code == 200
+    previewed_id = preview_res.json()["employee_id"]
+    year = str(datetime.now(timezone.utc).year)
+    assert previewed_id.startswith(f"{year}-")
+
+    users_before = client.get("/api/admin/users").json()
+    assert all(u["employee_id"] != previewed_id for u in users_before)
+
+    # Submitting with no employee_id at all (as the frontend does while
+    # auto-generate is on) still succeeds and gets its own real id.
+    create_res = client.post(
+        "/api/admin/users",
+        json={"first_name": "Preview", "last_name": "Flow", "email": "preview-flow@example.com"},
+    )
+    assert create_res.status_code == 200
+    assert create_res.json()["employee_id"].startswith(f"{year}-")
+
+
 def test_reset_password_requires_admin(client, make_password_user):
     admin = make_password_user("Reset Perm Admin", "reset-perm-admin@example.com", "reset-perm-admin-password", is_admin=True)
     make_password_user("Non Admin Resetter", "non-admin-resetter@example.com", "non-admin-resetter-password")

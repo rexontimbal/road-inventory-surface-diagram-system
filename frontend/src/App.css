@@ -4435,6 +4435,94 @@ tbody tr:hover .row-edit-btn,
   margin: 18px 0;
   background: var(--border);
 }
+
+/* ----- Toggle switch (common/ToggleSwitch.jsx) -- a real <button
+   role="switch">, not a styled checkbox, so aria-checked is the genuine
+   accessible state. Purple-to-blue gradient when on matches this app's
+   existing admin/brand accents (the Add account button, admin badge). ----- */
+.toggle-switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: background 300ms ease;
+}
+.toggle-switch-on {
+  background: linear-gradient(90deg, #8b5cf6, #2563eb);
+}
+.toggle-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.toggle-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 300ms ease;
+}
+.toggle-switch-on .toggle-switch-knob {
+  transform: translateX(20px);
+}
+
+/* ----- Settings section (admin/SettingsSection.jsx) ----- */
+.admin-settings-panel {
+  display: flex;
+  flex-direction: column;
+  max-width: 560px;
+}
+.admin-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+}
+.admin-settings-row-text {
+  min-width: 0;
+}
+.admin-settings-row-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.admin-settings-row-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.admin-settings-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+.admin-settings-year-input {
+  width: 100px;
+  flex-shrink: 0;
+  text-align: right;
+}
+.admin-settings-preview {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface-sunken);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.admin-settings-preview code {
+  font-family: ui-monospace, 'SF Mono', Consolas, monospace;
+  color: var(--text-primary);
+  font-weight: 600;
+}
 .admin-profile-section-title {
   margin: 0 0 2px;
   font-size: 13px;
@@ -4460,6 +4548,11 @@ tbody tr:hover .row-edit-btn,
 }
 .admin-form-input-capitalize {
   text-transform: capitalize;
+}
+.admin-form-input-readonly {
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  cursor: not-allowed;
 }
 .admin-field-error {
   font-size: 11.5px;

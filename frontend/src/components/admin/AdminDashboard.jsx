@@ -4,6 +4,7 @@ import {
   deleteUser,
   fetchActivity,
   fetchAuditLog,
+  fetchSettings,
   fetchStats,
   fetchStatTrends,
   fetchUsers,
@@ -14,6 +15,7 @@ import { showConfirm, showToast } from '../common/DialogProvider'
 import AdminUserFormModal from './AdminUserFormModal'
 import TemporaryPasswordModal from './TemporaryPasswordModal'
 import AdminSidebarUserMenu from './AdminSidebarUserMenu'
+import SettingsSection from './SettingsSection'
 import MyProfileModal from '../auth/MyProfileModal'
 import MyChangePasswordModal from '../auth/MyChangePasswordModal'
 import CustomSelect from '../common/CustomSelect'
@@ -116,6 +118,21 @@ const NAV_ITEMS = [
       />
     ),
   },
+  {
+    key: 'settings',
+    label: 'Settings',
+    icon: (
+      <>
+        <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.6" />
+        <path
+          d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2.05 2.05 0 1 1-2.9 2.9l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2.05 2.05 0 1 1-4.1 0v-.09a1.7 1.7 0 0 0-1.12-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2.05 2.05 0 1 1-2.9-2.9l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2.05 2.05 0 1 1 0-4.1h.09a1.7 1.7 0 0 0 1.56-1.12 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2.05 2.05 0 1 1 2.9-2.9l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2.05 2.05 0 1 1 4.1 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2.05 2.05 0 1 1 2.9 2.9l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2.05 2.05 0 1 1 0 4.1h-.09a1.7 1.7 0 0 0-1.56 1.03Z"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+      </>
+    ),
+  },
 ]
 
 /**
@@ -143,6 +160,28 @@ export default function AdminDashboard({ currentUser, onGoToWorkspace, onSignOut
   const [profileOverride, setProfileOverride] = useState(null)
   const [editingSelf, setEditingSelf] = useState(false)
   const [changingOwnPassword, setChangingOwnPassword] = useState(false)
+  // Lifted here (not owned by SettingsSection) so UsersSection/
+  // AdminUserFormModal can also read auto_generate_employee_id without a
+  // second fetch -- same reasoning as `users` above.
+  const [settings, setSettings] = useState(null)
+  const [settingsLoading, setSettingsLoading] = useState(true)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchSettings()
+      .then((res) => {
+        if (!cancelled) setSettings(res)
+      })
+      .catch((err) => {
+        if (!cancelled) showToast({ variant: 'danger', message: `Could not load settings: ${err.message}` })
+      })
+      .finally(() => {
+        if (!cancelled) setSettingsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -284,10 +323,14 @@ export default function AdminDashboard({ currentUser, onGoToWorkspace, onSignOut
             loading={usersLoading}
             search={usersSearch}
             onSearchChange={setUsersSearch}
+            autoGenerateEmployeeId={!!settings?.auto_generate_employee_id}
           />
         )}
         {section === 'activity' && <ActivitySection />}
         {section === 'audit' && <AuditSection />}
+        {section === 'settings' && (
+          <SettingsSection settings={settings} loading={settingsLoading} onUpdate={setSettings} />
+        )}
       </main>
 
       {editingSelf && (
@@ -590,7 +633,7 @@ function SortHeader({ field, label, sort, onSort }) {
   )
 }
 
-function UsersSection({ currentUserId, users, setUsers, loading, search, onSearchChange }) {
+function UsersSection({ currentUserId, users, setUsers, loading, search, onSearchChange, autoGenerateEmployeeId }) {
   const [busyId, setBusyId] = useState(null)
   const [modal, setModal] = useState(null) // { mode: 'create' | 'edit', user? }
   // Drives TemporaryPasswordModal -- set right after create or reset
@@ -889,7 +932,12 @@ function UsersSection({ currentUserId, users, setUsers, loading, search, onSearc
       </div>
 
       {modal?.mode === 'create' && (
-        <AdminUserFormModal mode="create" onClose={() => setModal(null)} onSubmit={handleCreateSubmit} />
+        <AdminUserFormModal
+          mode="create"
+          onClose={() => setModal(null)}
+          onSubmit={handleCreateSubmit}
+          autoGenerateEmployeeId={autoGenerateEmployeeId}
+        />
       )}
       {modal?.mode === 'edit' && (
         <AdminUserFormModal

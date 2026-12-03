@@ -1,4 +1,5 @@
 import json
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.auth import generate_temp_password, hash_password, require_admin
 from app.db import get_db
 from app.email_utils import send_password_reset_email, send_welcome_email
-from app.models import AdminAuditLogEntry, Road, UploadLogEntry, User
+from app.models import AdminAuditLogEntry, Road, SystemSettings, UploadLogEntry, User
 from app.schemas import (
     AdminActivityEntryOut,
     AdminActivityPage,
@@ -21,6 +22,8 @@ from app.schemas import (
     AdminStatsOut,
     AdminUpdateUserIn,
     AdminUserOut,
+    SystemSettingsOut,
+    SystemSettingsUpdateIn,
 )
 from app.scope import normalize_email
 from app.upload_log import entry_to_out
@@ -59,6 +62,45 @@ def _compose_name(first_name: str, middle_name: str | None, last_name: str) -> s
 
 def _admin_count(db: Session) -> int:
     return db.query(User).filter(User.is_admin.is_(True)).count()
+
+
+def _get_or_create_settings(db: Session) -> SystemSettings:
+    """Lazily creates the single settings row (id=1) on first access --
+    every fresh deploy/test DB starts with auto-generate off and realtime
+    year, matching SystemSettings' column defaults, without needing its own
+    startup bootstrap step."""
+    settings = db.query(SystemSettings).filter(SystemSettings.id == 1).first()
+    if settings is None:
+        settings = SystemSettings(id=1)
+        db.add(settings)
+        db.commit()
+        db.refresh(settings)
+    return settings
+
+
+def _settings_out(settings: SystemSettings) -> SystemSettingsOut:
+    return SystemSettingsOut(
+        auto_generate_employee_id=settings.auto_generate_employee_id,
+        employee_id_year_mode=settings.employee_id_year_mode,
+        employee_id_fixed_year=settings.employee_id_fixed_year,
+    )
+
+
+def _generate_employee_id(db: Session, settings: SystemSettings) -> str:
+    """`[Year]-[random 4 digits]`, retried against the DB's own uniqueness
+    constraint (User.employee_id) rather than trusting this check alone --
+    the loop just makes a collision with an existing id vanishingly rare in
+    practice, so create_user's single pre-commit query stays correct."""
+    year = (
+        datetime.now(timezone.utc).year
+        if settings.employee_id_year_mode == "realtime"
+        else (settings.employee_id_fixed_year or datetime.now(timezone.utc).year)
+    )
+    for _ in range(50):
+        candidate = f"{year}-{secrets.randbelow(10000):04d}"
+        if db.query(User).filter(User.employee_id == candidate).first() is None:
+            return candidate
+    raise HTTPException(status_code=500, detail="Could not generate a unique Employee ID -- try again")
 
 
 def _write_audit(db: Session, admin: User, action: str, target: User | None, target_email: str, changes: list[dict]):
@@ -219,6 +261,43 @@ def get_audit_log(
     return AdminAuditLogPage(page=page, page_size=page_size, total_pages=total_pages, total_records=total_records, entries=entries)
 
 
+@router.get("/settings", response_model=SystemSettingsOut)
+def get_settings(db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    return _settings_out(_get_or_create_settings(db))
+
+
+@router.patch("/settings", response_model=SystemSettingsOut)
+def update_settings(
+    body: SystemSettingsUpdateIn, db: Session = Depends(get_db), _admin: User = Depends(require_admin)
+):
+    settings = _get_or_create_settings(db)
+    if body.auto_generate_employee_id is not None:
+        settings.auto_generate_employee_id = body.auto_generate_employee_id
+    if body.employee_id_year_mode is not None:
+        settings.employee_id_year_mode = body.employee_id_year_mode
+    if body.employee_id_fixed_year is not None:
+        settings.employee_id_fixed_year = body.employee_id_fixed_year
+    db.commit()
+    db.refresh(settings)
+    return _settings_out(settings)
+
+
+@router.get("/settings/preview-employee-id")
+def preview_employee_id(db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    """A likely-unique Employee ID for the Add Account form to display
+    while auto-generate is on, before the account actually exists -- purely
+    a preview. create_user below always generates (and re-checks
+    uniqueness for) its own id at submit time regardless of what was
+    previewed here, so the rare case of two admins previewing the same
+    candidate seconds apart is harmless: whichever submits first wins it,
+    the second's create_user call transparently generates a different one
+    instead of failing."""
+    settings = _get_or_create_settings(db)
+    if not settings.auto_generate_employee_id:
+        raise HTTPException(status_code=400, detail="Auto-generate is not enabled")
+    return {"employee_id": _generate_employee_id(db, settings)}
+
+
 @router.post("/users", response_model=AdminCreateUserOut)
 def create_user(body: AdminCreateUserIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     """Admin never sets a password directly -- a strong temporary one is
@@ -231,19 +310,24 @@ def create_user(body: AdminCreateUserIn, db: Session = Depends(get_db), admin: U
     first_name = body.first_name.strip()
     last_name = body.last_name.strip()
     middle_name = body.middle_name.strip() if body.middle_name else None
-    employee_id = body.employee_id.strip()
     department = body.department.strip() if body.department else None
     email = normalize_email(body.email)
     if not first_name or not last_name:
         raise HTTPException(status_code=400, detail="First and last name are required")
-    if not employee_id:
-        raise HTTPException(status_code=400, detail="Employee ID is required")
     if "@" not in email:
         raise HTTPException(status_code=400, detail="A valid email is required")
     if db.query(User).filter(User.email == email).first() is not None:
         raise HTTPException(status_code=400, detail="An account with this email already exists")
-    if db.query(User).filter(User.employee_id == employee_id).first() is not None:
-        raise HTTPException(status_code=400, detail="An account with this Employee ID already exists")
+
+    settings = _get_or_create_settings(db)
+    if settings.auto_generate_employee_id:
+        employee_id = _generate_employee_id(db, settings)
+    else:
+        employee_id = (body.employee_id or "").strip()
+        if not employee_id:
+            raise HTTPException(status_code=400, detail="Employee ID is required")
+        if db.query(User).filter(User.employee_id == employee_id).first() is not None:
+            raise HTTPException(status_code=400, detail="An account with this Employee ID already exists")
 
     name = _compose_name(first_name, middle_name, last_name)
     temp_password = generate_temp_password()

@@ -76,10 +76,26 @@ class AdminCreateUserIn(BaseModel):
     first_name: str
     middle_name: str | None = None
     last_name: str
-    employee_id: str
+    # Optional: when SystemSettings.auto_generate_employee_id is on, the
+    # frontend sends none and routers/admin.py generates one instead; the
+    # "required if auto-generate is off" check lives there too, not here,
+    # since this schema has no way to see the current setting.
+    employee_id: str | None = None
     email: str
     department: str | None = None
     is_admin: bool = False
+
+
+class SystemSettingsOut(BaseModel):
+    auto_generate_employee_id: bool
+    employee_id_year_mode: Literal["realtime", "fixed"]
+    employee_id_fixed_year: int | None = None
+
+
+class SystemSettingsUpdateIn(BaseModel):
+    auto_generate_employee_id: bool | None = None
+    employee_id_year_mode: Literal["realtime", "fixed"] | None = None
+    employee_id_fixed_year: int | None = None
 
 
 class AdminUpdateUserIn(BaseModel):
