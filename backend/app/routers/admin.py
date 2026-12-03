@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import generate_temp_password, hash_password, require_admin
 from app.db import get_db
-from app.email_utils import send_password_reset_email, send_welcome_email
+from app.email_utils import EMAIL_CONFIGURED, send_password_reset_email, send_welcome_email
 from app.models import AdminAuditLogEntry, Road, SystemSettings, UploadLogEntry, User
 from app.schemas import (
     AdminActivityEntryOut,
@@ -368,7 +368,9 @@ def create_user(body: AdminCreateUserIn, db: Session = Depends(get_db), admin: U
 
     email_sent = send_welcome_email(email, name, temp_password)
     out = _user_out(user)
-    return AdminCreateUserOut(**out.model_dump(), temp_password=temp_password, email_sent=email_sent)
+    return AdminCreateUserOut(
+        **out.model_dump(), temp_password=temp_password, email_sent=email_sent, email_configured=EMAIL_CONFIGURED
+    )
 
 
 @router.patch("/users/{user_id}", response_model=AdminUserOut)
@@ -458,7 +460,7 @@ def reset_password(user_id: int, db: Session = Depends(get_db), admin: User = De
     db.refresh(user)
 
     email_sent = send_password_reset_email(user.email, user.name, temp_password)
-    return AdminResetPasswordOut(temp_password=temp_password, email_sent=email_sent)
+    return AdminResetPasswordOut(temp_password=temp_password, email_sent=email_sent, email_configured=EMAIL_CONFIGURED)
 
 
 @router.delete("/users/{user_id}")

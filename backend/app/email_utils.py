@@ -22,13 +22,18 @@ FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:5173")
 EMAIL_CONFIGURED = bool(SMTP_HOST and SMTP_USERNAME and SMTP_PASSWORD and SMTP_FROM_EMAIL)
 
 
-def _send(to_email: str, subject: str, body: str) -> bool:
-    """Returns True if the email was actually sent. False (never raises) if
-    SMTP isn't configured or the send itself fails -- both callers below
-    fall back to showing the admin the temp password directly so it's never
-    just lost."""
+def _send(to_email: str, subject: str, body: str) -> tuple[bool, str | None]:
+    """Returns (sent, error) -- never raises. `error` is a human-readable,
+    specific-as-possible reason (bad credentials, connection timeout, ...)
+    so both the server log line below AND POST /api/admin/settings/test-
+    email (which surfaces it straight to the admin) point at the actual
+    cause instead of a bare "failed to send". Callers that only care about
+    pass/fail (send_welcome_email, send_password_reset_email) just discard
+    `error` -- the temp password is always shown to the admin in the UI
+    regardless, so a failed email is never a lost password, only a lost
+    notification."""
     if not EMAIL_CONFIGURED:
-        return False
+        return False, "SMTP is not configured (SMTP_HOST/SMTP_USERNAME/SMTP_PASSWORD/SMTP_FROM_EMAIL)"
 
     message = EmailMessage()
     message["Subject"] = subject
@@ -41,10 +46,20 @@ def _send(to_email: str, subject: str, body: str) -> bool:
             server.starttls()
             server.login(SMTP_USERNAME, SMTP_PASSWORD)
             server.send_message(message)
-        return True
+        return True, None
+    except smtplib.SMTPAuthenticationError as exc:
+        error = (
+            "SMTP authentication failed -- check SMTP_USERNAME/SMTP_PASSWORD "
+            f"(for Gmail this must be an App Password, not your normal account password): {exc}"
+        )
+    except smtplib.SMTPConnectError as exc:
+        error = f"Could not connect to {SMTP_HOST}:{SMTP_PORT}: {exc}"
+    except TimeoutError:
+        error = f"Connection to {SMTP_HOST}:{SMTP_PORT} timed out after 10s -- check SMTP_HOST/SMTP_PORT and firewall/network access"
     except (smtplib.SMTPException, OSError) as exc:
-        print(f"Email to {to_email} failed to send: {exc}")
-        return False
+        error = f"{type(exc).__name__}: {exc}"
+    print(f"Email to {to_email} failed to send: {error}")
+    return False, error
 
 
 def send_welcome_email(to_email: str, to_name: str, temp_password: str) -> bool:
@@ -61,7 +76,8 @@ Sign in here: {FRONTEND_URL}
 
 If you weren't expecting this, you can ignore this email.
 """
-    return _send(to_email, "Your Road Inventory System account", body)
+    sent, _error = _send(to_email, "Your Road Inventory System account", body)
+    return sent
 
 
 def send_password_reset_email(to_email: str, to_name: str, temp_password: str) -> bool:
@@ -78,4 +94,5 @@ Sign in here: {FRONTEND_URL}
 
 If you weren't expecting this, please contact your administrator.
 """
-    return _send(to_email, "Your Road Inventory System password was reset", body)
+    sent, _error = _send(to_email, "Your Road Inventory System password was reset", body)
+    return sent

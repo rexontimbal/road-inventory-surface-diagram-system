@@ -564,6 +564,24 @@ def test_preview_employee_id_returns_a_candidate_and_does_not_reserve_it(client,
     assert create_res.json()["employee_id"].startswith(f"{year}-")
 
 
+def test_create_user_response_reports_email_configured_state(client, make_password_user):
+    """SMTP is never configured in the test environment (see conftest.py),
+    so email_configured must come back False and email_sent False too --
+    confirms the frontend has what it needs to tell "not set up" apart from
+    "set up but failed" without guessing from email_sent alone."""
+    make_password_user("Email Flag Admin", "email-flag-admin@example.com", "email-flag-admin-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "email-flag-admin@example.com", "password": "email-flag-admin-password"})
+
+    res = client.post(
+        "/api/admin/users",
+        json={"first_name": "Email", "last_name": "Flag", "employee_id": "EMP-EMAIL-FLAG", "email": "email-flag@example.com"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["email_configured"] is False
+    assert body["email_sent"] is False
+
+
 def test_reset_password_requires_admin(client, make_password_user):
     admin = make_password_user("Reset Perm Admin", "reset-perm-admin@example.com", "reset-perm-admin-password", is_admin=True)
     make_password_user("Non Admin Resetter", "non-admin-resetter@example.com", "non-admin-resetter-password")

@@ -70,6 +70,11 @@ class AdminCreateUserOut(AdminUserOut):
     # failed), but never logged or stored anywhere past this one response.
     temp_password: str
     email_sent: bool
+    # Lets the frontend tell "email isn't set up at all" (email_configured
+    # False -- expected, no warning needed) apart from "email IS set up but
+    # this specific send failed" (True + email_sent False -- a real problem
+    # worth a warning toast, not just silently falling back to the modal).
+    email_configured: bool
 
 
 class AdminCreateUserIn(BaseModel):
@@ -114,6 +119,7 @@ class AdminUpdateUserIn(BaseModel):
 class AdminResetPasswordOut(BaseModel):
     temp_password: str
     email_sent: bool
+    email_configured: bool
 
 
 class AdminAuditChange(BaseModel):

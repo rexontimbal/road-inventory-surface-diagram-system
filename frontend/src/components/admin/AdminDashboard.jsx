@@ -28,6 +28,20 @@ function initials(name) {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
+// Only warns when SMTP IS configured but THIS send still failed -- that's
+// a real problem worth flagging. When email isn't configured at all,
+// email_sent is false too but that's expected/silent (the temp password
+// is always shown in TemporaryPasswordModal regardless, so nothing is
+// ever lost either way).
+function warnIfEmailFailed(result, action = 'Account created') {
+  if (result.email_configured && !result.email_sent) {
+    showToast({
+      variant: 'warning',
+      message: `${action}, but failed to send email. Please check server logs or provide the password manually.`,
+    })
+  }
+}
+
 function formatDate(iso) {
   if (!iso) return '—'
   return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
@@ -657,6 +671,7 @@ function UsersSection({ currentUserId, users, setUsers, loading, search, onSearc
     const created = await createUser({ firstName, middleName, lastName, employeeId, email, department, isAdmin })
     setUsers((list) => [...list, created])
     setTempPasswordInfo({ userName: created.name, emailSent: created.email_sent, tempPassword: created.temp_password })
+    warnIfEmailFailed(created)
   }
 
   async function handleEditSubmit(user, { firstName, middleName, lastName, employeeId, department, isAdmin }) {
@@ -679,6 +694,7 @@ function UsersSection({ currentUserId, users, setUsers, loading, search, onSearc
     try {
       const result = await resetPassword(user.id)
       setTempPasswordInfo({ userName: user.name, emailSent: result.email_sent, tempPassword: result.temp_password })
+      warnIfEmailFailed(result, 'Password reset')
     } catch (err) {
       showToast({ variant: 'danger', message: `Could not reset password: ${err.message}` })
     } finally {
