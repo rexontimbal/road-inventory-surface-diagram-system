@@ -300,8 +300,35 @@ export default function AdminDashboard({ currentUser, onGoToWorkspace, onSignOut
   )
 }
 
-function StatusDot({ status }) {
-  return <span className={`admin-status-dot admin-status-dot-${status}`} aria-hidden="true" />
+const STATUS_ICON_PATHS = {
+  ok: <path d="m5 13 4 4 10-10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />,
+  warning: (
+    <>
+      <path
+        d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path d="M12 9v4m0 4h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </>
+  ),
+  error: (
+    <>
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.6" />
+      <path d="m9 9 6 6m0-6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </>
+  ),
+}
+
+function StatusIcon({ status }) {
+  return (
+    <span className={`admin-status-icon admin-status-icon-${status}`} aria-hidden="true">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
+        {STATUS_ICON_PATHS[status]}
+      </svg>
+    </span>
+  )
 }
 
 // Minimal hand-rolled bar chart (no charting library -- this project avoids
@@ -323,6 +350,20 @@ function TrendChart({ title, countsByDay }) {
 
   const max = Math.max(1, ...days.map((d) => d.count))
   const total = days.reduce((sum, d) => sum + d.count, 0)
+  const nonZeroDays = days.filter((d) => d.count > 0).length
+  const gradientId = useMemo(
+    () => `trend-gradient-${title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`,
+    [title]
+  )
+
+  // Baseline sits at y=54 (3px bottom padding), 4px top padding -- so the
+  // tallest point never quite touches either edge of the 60-tall viewBox.
+  const points = days.map((d, i) => ({
+    x: (i / (days.length - 1)) * 300,
+    y: 54 - (d.count / max) * 47,
+  }))
+  const lineD = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+  const areaD = `${lineD} L ${points[points.length - 1].x.toFixed(1)},54 L ${points[0].x.toFixed(1)},54 Z`
 
   return (
     <div className="admin-chart-card">
@@ -330,29 +371,90 @@ function TrendChart({ title, countsByDay }) {
         <span className="admin-chart-title">{title}</span>
         <span className="admin-chart-total">{total} in last 30 days</span>
       </div>
-      <svg viewBox="0 0 300 60" className="admin-chart-svg" preserveAspectRatio="none">
-        {days.map((d, i) => {
-          const barWidth = 300 / days.length
-          const barHeight = (d.count / max) * 54
-          return (
-            <rect
-              key={d.key}
-              x={i * barWidth + 1}
-              y={60 - barHeight}
-              width={Math.max(1, barWidth - 2)}
-              height={barHeight || 1}
-              rx="1"
-              className="admin-chart-bar"
-            >
-              <title>
-                {d.key}: {d.count}
-              </title>
-            </rect>
-          )
-        })}
-      </svg>
+      {nonZeroDays <= 1 ? (
+        <div className="admin-chart-empty">
+          <svg viewBox="0 0 300 60" className="admin-chart-svg" preserveAspectRatio="none" aria-hidden="true">
+            <line x1="0" y1="54" x2="300" y2="54" stroke="var(--border-strong)" strokeWidth="1.5" strokeDasharray="4 5" />
+          </svg>
+          <span className="admin-chart-empty-label">Not enough data to display trend</span>
+        </div>
+      ) : (
+        <svg viewBox="0 0 300 60" className="admin-chart-svg" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.35" />
+              <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path d={areaD} fill={`url(#${gradientId})`} stroke="none" />
+          <path d={lineD} className="admin-chart-line" fill="none" strokeLinejoin="round" strokeLinecap="round">
+            <title>{title}</title>
+          </path>
+        </svg>
+      )}
     </div>
   )
+}
+
+// Inline SVG paths (no icon-library dependency -- same reasoning as every
+// other icon in this app), one per stat tile, each paired with a "tone"
+// class (App.css) controlling its circle's background/icon color.
+const STAT_ICONS = {
+  accounts: (
+    <>
+      <path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M2 21a7 7 0 0 1 14 0" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
+  shield: (
+    <path
+      d="M12 3 4 6v6c0 5 3.4 8.5 8 9 4.6-.5 8-4 8-9V6l-8-3Z"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+  ),
+  globe: (
+    <>
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M3 12h18M12 3c2.5 2.5 2.5 15.5 0 18M12 3c-2.5 2.5-2.5 15.5 0 18"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="2" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M8 11V7a4 4 0 1 1 8 0v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </>
+  ),
+  folder: (
+    <path
+      d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+  ),
+  road: <path d="M6 19 11 5m2 0 5 14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
+  ruler: (
+    <path
+      d="M4 12h16M7 9v6M11 9v6M15 9v6M17 9v6"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  ),
+  upload: (
+    <>
+      <path d="M12 16V4m0 0 4 4m-4-4-4 4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  ),
 }
 
 function OverviewSection() {
@@ -387,14 +489,14 @@ function OverviewSection() {
 
   const tiles = stats
     ? [
-        { label: 'Total accounts', value: stats.total_users },
-        { label: 'Admins', value: stats.total_admins },
-        { label: 'Google sign-in', value: stats.google_users },
-        { label: 'Password accounts', value: stats.password_users },
-        { label: 'Workspaces with data', value: stats.workspaces_with_data },
-        { label: 'Road sections', value: stats.total_sections },
-        { label: 'Total network length', value: `${stats.total_length_km} km` },
-        { label: 'Total uploads', value: stats.total_uploads },
+        { label: 'Total accounts', value: stats.total_users, tone: 'purple', icon: STAT_ICONS.accounts },
+        { label: 'Admins', value: stats.total_admins, tone: 'indigo', icon: STAT_ICONS.shield },
+        { label: 'Google sign-in', value: stats.google_users, tone: 'blue', icon: STAT_ICONS.globe },
+        { label: 'Password accounts', value: stats.password_users, tone: 'slate', icon: STAT_ICONS.lock },
+        { label: 'Workspaces with data', value: stats.workspaces_with_data, tone: 'cyan', icon: STAT_ICONS.folder },
+        { label: 'Road sections', value: stats.total_sections, tone: 'green', icon: STAT_ICONS.road },
+        { label: 'Total network length', value: `${stats.total_length_km} km`, tone: 'teal', icon: STAT_ICONS.ruler },
+        { label: 'Total uploads', value: stats.total_uploads, tone: 'amber', icon: STAT_ICONS.upload },
       ]
     : []
 
@@ -410,6 +512,11 @@ function OverviewSection() {
           <div className="admin-stat-grid">
             {tiles.map((tile) => (
               <div className="admin-stat-tile" key={tile.label}>
+                <span className={`admin-stat-icon admin-stat-icon-${tile.tone}`} aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                    {tile.icon}
+                  </svg>
+                </span>
                 <span className="admin-stat-value">{tile.value}</span>
                 <span className="admin-stat-label">{tile.label}</span>
               </div>
@@ -421,14 +528,15 @@ function OverviewSection() {
             {trends && <TrendChart title="Uploads" countsByDay={trends.uploads_by_day} />}
           </div>
 
-          <div className="admin-dashboard-panel admin-status-panel">
+          <div className="admin-status-panel">
+            <div className="admin-status-panel-title">System health</div>
             <div className="admin-status-row">
-              <StatusDot status={health ? 'ok' : 'error'} />
+              <StatusIcon status={health ? 'ok' : 'error'} />
               <span>Backend {health ? 'reachable' : 'unreachable'}</span>
             </div>
             {health && (
               <div className="admin-status-row">
-                <StatusDot status="ok" />
+                <StatusIcon status="ok" />
                 <span>
                   Database ({health.database}) connected
                 </span>
@@ -436,7 +544,7 @@ function OverviewSection() {
             )}
             {health && (
               <div className="admin-status-row">
-                <StatusDot status={health.auth_configured ? 'ok' : 'warning'} />
+                <StatusIcon status={health.auth_configured ? 'ok' : 'warning'} />
                 <span>Google sign-in {health.auth_configured ? 'configured' : 'not configured'}</span>
               </div>
             )}
