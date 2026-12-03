@@ -711,9 +711,13 @@
    on those classes (e.g. var(--text-primary), near-black in light mode)
    would go near-invisible against this dark card in light mode. */
 .login-card .admin-password-toggle {
+  background: transparent;
   color: #7c8aa3;
 }
-.login-card .admin-password-toggle:hover {
+.login-card .admin-password-toggle:hover,
+.login-card .admin-password-toggle:focus,
+.login-card .admin-password-toggle:active {
+  background: transparent;
   color: #fff;
 }
 .login-card .admin-password-checklist li {
@@ -4596,25 +4600,54 @@ tbody tr:hover .row-edit-btn,
   display: flex;
 }
 .admin-password-field .admin-form-input {
-  padding-right: 34px;
+  padding-right: 40px;
 }
 .admin-password-toggle {
+  /* Without these, some browsers render a native pushbutton
+     background/border on a plain <button> that only becomes visibly
+     obvious on hover/focus against a dark input -- the white square. */
+  appearance: none;
+  -webkit-appearance: none;
   position: absolute;
-  right: 4px;
+  z-index: 2;
+  right: 10px;
   top: 50%;
   transform: translateY(-50%);
+  margin: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: none;
-  background: none;
+  outline: none;
+  background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  pointer-events: auto;
+}
+.admin-password-toggle:focus,
+.admin-password-toggle:focus-visible,
+.admin-password-toggle:active {
+  /* Overrides the global button rules (App.css ~line 1390/1408): the
+     translateY(1px) press-down and the blue focus-visible box-shadow ring
+     both apply to every plain <button> by default -- fine for normal
+     buttons, but wrong for an icon-only toggle sitting inside an input
+     (shows as the icon "jumping" on click and a blue square on focus). */
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  transform: translateY(-50%);
+}
+/* Edge/IE's own built-in password-reveal icon would otherwise render
+   underneath/alongside this custom one inside the same input. */
+.admin-password-field input::-ms-reveal,
+.admin-password-field input::-ms-clear {
+  display: none;
 }
 .admin-password-toggle:hover {
+  background: transparent;
   color: var(--text-primary);
 }
 .admin-password-checklist {

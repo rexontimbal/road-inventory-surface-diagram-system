@@ -72,11 +72,12 @@ export default function ChangePasswordPage({ onChanged, onSignOut, signingOut = 
   return (
     <div className="login-page">
       <div className="login-card">
-        <div className="login-page-logo-wrap">
-          <img src="/favicon.svg" alt="" width="28" height="28" className="login-page-logo" />
+        <div className="login-page-hero">
+          <div className="login-page-hero-text">
+            <h1 className="login-page-title">Set your password</h1>
+            <p className="login-page-subtitle">You're signing in with a temporary password for the first time.</p>
+          </div>
         </div>
-        <h1 className="login-page-title">Set your password</h1>
-        <p className="login-page-subtitle">You're signing in with a temporary password for the first time.</p>
 
         <div className="login-page-divider" aria-hidden="true" />
 
@@ -150,16 +151,27 @@ export default function ChangePasswordPage({ onChanged, onSignOut, signingOut = 
             </ul>
           )}
 
-          <input
-            type={showNew ? 'text' : 'password'}
-            className={`login-page-input admin-form-input${confirmMismatch ? ' admin-form-input-invalid' : ''}`}
-            placeholder="Confirm new password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            disabled={submitting}
-            autoComplete="new-password"
-            required
-          />
+          <div className="admin-password-field">
+            <input
+              type={showNew ? 'text' : 'password'}
+              className={`login-page-input admin-form-input${confirmMismatch ? ' admin-form-input-invalid' : ''}`}
+              placeholder="Confirm new password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              disabled={submitting}
+              autoComplete="new-password"
+              required
+            />
+            <button
+              type="button"
+              className="admin-password-toggle"
+              onClick={() => setShowNew((v) => !v)}
+              tabIndex={-1}
+              aria-label={showNew ? 'Hide password' : 'Show password'}
+            >
+              <EyeIcon visible={showNew} />
+            </button>
+          </div>
           {confirmMismatch && <span className="admin-field-error">Passwords don't match</span>}
 
           <button type="submit" className="login-page-submit-btn" disabled={submitting || !canSubmit}>

@@ -3,6 +3,31 @@ import GoogleSignInButton from './GoogleSignInButton'
 
 const FALLBACK_ERROR_MESSAGE = "This account isn't allowed yet. Please contact the administrator."
 
+function EyeIcon({ visible }) {
+  return visible ? (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  ) : (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M3 3l18 18M10.6 10.6a3 3 0 0 0 4.2 4.2M6.5 6.7C4 8.3 2 12 2 12s3.6 7 10 7c1.8 0 3.3-.4 4.6-1.1M17.9 17.9C20.4 16.1 22 12 22 12s-1.1-2.1-3-4"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 // Full-page sign-in gate -- the system has no guest/anonymous access, so
 // this is what renders in place of the entire app shell until sign-in
 // succeeds (see App.jsx). Dark-glass card styling deliberately reuses the
@@ -17,6 +42,7 @@ export default function LoginPage({ onCredential, onPasswordLogin }) {
   const [error, setError] = useState(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
   async function handleCredential(idToken) {
@@ -96,15 +122,26 @@ export default function LoginPage({ onCredential, onPasswordLogin }) {
             disabled={busy}
             required
           />
-          <input
-            type="password"
-            className="login-page-input"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            disabled={busy}
-            required
-          />
+          <div className="admin-password-field">
+            <input
+              type={showPassword ? 'text' : 'password'}
+              className="login-page-input admin-form-input"
+              placeholder="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={busy}
+              required
+            />
+            <button
+              type="button"
+              className="admin-password-toggle"
+              onClick={() => setShowPassword((v) => !v)}
+              tabIndex={-1}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              <EyeIcon visible={showPassword} />
+            </button>
+          </div>
           <button type="submit" className="login-page-submit-btn" disabled={busy || !email.trim() || !password}>
             {submitting ? 'Signing in…' : 'Sign in'}
           </button>
