@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Header, { openHowToUse } from './components/Header'
-import GuestNotice from './components/GuestNotice'
 import WorkspaceBanner from './components/WorkspaceBanner'
 import ShareModal from './components/auth/ShareModal'
+import LoginPage from './components/auth/LoginPage'
+import ChangePasswordPage from './components/auth/ChangePasswordPage'
+import MyProfileModal from './components/auth/MyProfileModal'
+import MyChangePasswordModal from './components/auth/MyChangePasswordModal'
+import AdminDashboard from './components/admin/AdminDashboard'
 import UploadPanel from './components/sidebar/UploadPanel'
 import SectionSelectPanel from './components/sidebar/SectionSelectPanel'
 import DiagramSettingsPanel from './components/sidebar/DiagramSettingsPanel'
@@ -19,8 +23,7 @@ import {
 } from './api/roads'
 import { parseDpwhStation } from './utils/chainage'
 import { readUploadMeta, writeUploadMeta } from './utils/uploadMeta'
-import { fetchMe, signInWithGoogle, signOut } from './api/auth'
-import { fetchGuestStatus } from './api/guest'
+import { fetchMe, signInWithGoogle, signInWithPassword, signOut } from './api/auth'
 import { fetchWorkspaceContext, switchWorkspace, fetchNotifications, markNotificationsSeen, fetchShares } from './api/workspace'
 import { readActiveWorkspaceOwnerId, writeActiveWorkspaceOwnerId } from './utils/activeWorkspace'
 import { showToast } from './components/common/DialogProvider'
@@ -88,8 +91,9 @@ export default function App() {
   // backend DB; this is just the descriptive file name/timestamp).
   const [uploadMeta, setUploadMeta] = useState(readUploadMeta)
   const [networkBreakdownOpen, setNetworkBreakdownOpen] = useState(false)
-  // authChecked gates the header's auth UI so it doesn't flash "signed out"
-  // before the /api/auth/me check resolves.
+  // authChecked gates which screen renders (blank -> login page -> app
+  // shell) so a signed-in visitor never flashes the login page before the
+  // /api/auth/me check resolves.
   const [authUser, setAuthUser] = useState(null)
   const [authChecked, setAuthChecked] = useState(false)
   // Mirrors authUser.id, updated in the SAME call as setAuthUser (not a
@@ -107,6 +111,13 @@ export default function App() {
   // not yet loaded; the header/switcher/banner all treat that as "own".
   const [workspaceContext, setWorkspaceContext] = useState(null)
   const [shareModalOpen, setShareModalOpen] = useState(false)
+  const [profileModalOpen, setProfileModalOpen] = useState(false)
+  const [changePasswordModalOpen, setChangePasswordModalOpen] = useState(false)
+  // Admins land on the Admin Dashboard by default (see the render branch
+  // below) rather than the road-inventory workspace -- this just tracks
+  // whether an admin has clicked through to their own workspace instead.
+  // Meaningless for a non-admin (the branch below never checks it then).
+  const [adminDashboardView, setAdminDashboardView] = useState(true)
   // Count for the header Share button's "Share · N" pill -- fetched only
   // when actually viewing your own workspace (sharing is meaningless from
   // someone else's), and refreshed when the Share modal closes rather than
@@ -139,7 +150,6 @@ export default function App() {
   const notifiedKeysRef = useRef(new Set())
   const uploadPanelRef = useRef(null)
   const diagramPanelRef = useRef(null)
-  const headerRef = useRef(null)
 
   async function refreshWorkspaceContext() {
     const context = await fetchWorkspaceContext().catch(() => null)
@@ -200,7 +210,7 @@ export default function App() {
     fetchMe()
       .then(async (res) => {
         setAuthUserAndRef(res.user)
-        if (!res.user) return
+        if (!res.user || res.user.must_change_password) return
         // The active_workspace cookie (if any) already survives a reload on
         // its own -- this localStorage value only matters as a courtesy
         // re-confirmation, converting "assume the cookie is still valid"
@@ -284,34 +294,38 @@ export default function App() {
     ])
   }
 
-  // Deliberately rethrows on failure instead of catching -- SignInModal is
-  // the caller for this (its Google button lives inside the modal), and it
-  // needs the rejection itself to show its own inline "account not allowed"
-  // message rather than a toast the user might not even see behind the
-  // still-open modal.
-  async function handleGoogleCredential(idToken) {
-    const res = await signInWithGoogle(idToken)
-    setAuthUserAndRef(res.user)
-    showToast({ variant: 'success', message: `Signed in as ${res.user.name}` })
-    // Guest data is never moved into an account -- it just stays in the
-    // guest sandbox and expires on its own TTL (GuestNotice already shows
-    // the countdown). This toast is the only acknowledgment that it existed
-    // and wasn't carried over, in case the user expected otherwise.
-    const guestStatus = await fetchGuestStatus().catch(() => null)
-    if (guestStatus?.has_data) {
-      showToast({
-        variant: 'info',
-        message: "Your guest data wasn't moved. Use Backup data before signing in to keep it.",
-      })
-    }
-    // A fresh sign-in via the button (as opposed to the on-mount restore
-    // above) never carries over a previous account's workspace choice --
-    // POST /api/auth/google itself clears any leftover active_workspace
-    // cookie from whoever was signed in before, so this always starts from
-    // "my data" regardless of what the browser was doing a moment ago.
+  // Shared tail of both sign-in paths (Google and email/password) -- a
+  // fresh sign-in via either never carries over a previous account's
+  // workspace choice (both POST /api/auth/google and /api/auth/login clear
+  // any leftover active_workspace cookie server-side), so this always
+  // starts from "my data" regardless of what the browser was doing before.
+  async function _afterSignIn(user) {
+    setAuthUserAndRef(user)
+    showToast({ variant: 'success', message: `Signed in as ${user.name}` })
+    // A temp-password account goes straight to ChangePasswordPage (see the
+    // render branch below) -- every one of these would 403 anyway
+    // (require_password_changed), and refreshAfterScopeChange's own
+    // fetches aren't wrapped in a .catch(), so skipping them here avoids
+    // that 403 surfacing as a confusing "sign-in failed" toast instead.
+    if (user.must_change_password) return
     await refreshWorkspaceContext()
     await refreshAfterScopeChange()
     await refreshNotifications({ toastNew: true })
+  }
+
+  // Deliberately rethrows on failure instead of catching -- LoginPage is
+  // the caller for both of these (the Google button and the email/password
+  // form both live on that page), and it needs the rejection itself to show
+  // its own inline "account not allowed"/"invalid email or password"
+  // message rather than a toast the user might not even see.
+  async function handleGoogleCredential(idToken) {
+    const res = await signInWithGoogle(idToken)
+    await _afterSignIn(res.user)
+  }
+
+  async function handlePasswordLogin(email, password) {
+    const res = await signInWithPassword(email, password)
+    await _afterSignIn(res.user)
   }
 
   function handleOpenHistoryFromHeader() {
@@ -380,12 +394,20 @@ export default function App() {
     setNetworkSummary(data)
   }
 
+  // Gated on authUser -- a signed-out visitor sees the login page instead
+  // of the app shell, and these would otherwise fire and 401 the moment
+  // this component mounts, before sign-in has happened. Also skipped for
+  // must_change_password (sees ChangePasswordPage instead) -- the backend
+  // 403s every one of these anyway (require_password_changed), so this
+  // just avoids the pointless round trips.
   useEffect(() => {
+    if (!authUser || authUser.must_change_password) return
     refreshRoads()
     refreshSegmentsPage(1, tableFilters, tableSort)
     refreshSummary()
     refreshLaneCounts()
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser])
 
   // One-time cleanup of keys left behind by the retired "No backup in 7
   // days" reminder banner -- the feature is gone, but browsers that saw it
@@ -730,31 +752,57 @@ export default function App() {
   )
   // Pure UI affordance (disable/hide + a "View-only access" tooltip) -- the
   // real enforcement is server-side (require_editor/require_owner on every
-  // write route), so defaulting to true before context loads or for a
-  // guest is safe either way.
+  // write route), so defaulting to true before context loads is safe either
+  // way.
   const canEdit = !workspaceContext || workspaceContext.mode === 'own' || workspaceContext.role === 'editor'
+
+  // Sign-in only -- no guest/anonymous access. Nothing renders until the
+  // /api/auth/me check resolves (avoids a flash of the login page for an
+  // already-signed-in visitor), then it's the login page or the app shell.
+  if (!authChecked) {
+    return <div className="login-page" aria-hidden="true" />
+  }
+  if (!authUser) {
+    return <LoginPage onCredential={handleGoogleCredential} onPasswordLogin={handlePasswordLogin} />
+  }
+  if (authUser.must_change_password) {
+    return (
+      <ChangePasswordPage
+        onChanged={(updatedUser) => {
+          setAuthUserAndRef(updatedUser)
+          showToast({ variant: 'success', message: 'Password updated' })
+        }}
+        onSignOut={handleSignOut}
+      />
+    )
+  }
+  if (authUser.is_admin && adminDashboardView) {
+    return (
+      <AdminDashboard
+        currentUser={authUser}
+        onGoToWorkspace={() => setAdminDashboardView(false)}
+        onSignOut={handleSignOut}
+      />
+    )
+  }
 
   return (
     <div className="app-shell">
       <Header
-        ref={headerRef}
         summary={networkSummary}
         onOpenNetworkBreakdown={() => setNetworkBreakdownOpen(true)}
         authUser={authUser}
-        authChecked={authChecked}
-        onGoogleCredential={handleGoogleCredential}
         onSignOut={handleSignOut}
         onOpenHistory={handleOpenHistoryFromHeader}
+        onOpenProfile={() => setProfileModalOpen(true)}
+        onOpenChangePassword={() => setChangePasswordModalOpen(true)}
         workspaceContext={workspaceContext}
         onSwitchWorkspace={handleSwitchWorkspace}
         onOpenShare={() => setShareModalOpen(true)}
         shareCount={shareCount}
         notifications={notifications}
         onDropdownClose={handleDropdownClose}
-      />
-      <GuestNotice
-        isGuest={authChecked && !authUser}
-        onSignInClick={() => headerRef.current?.openSignIn()}
+        onOpenAdminDashboard={() => setAdminDashboardView(true)}
       />
       <WorkspaceBanner context={workspaceContext} onBackToMine={() => handleSwitchWorkspace(null)} />
       <div className="main-layout">
@@ -862,6 +910,16 @@ export default function App() {
             refreshShareCount()
           }}
         />
+      )}
+      {profileModalOpen && (
+        <MyProfileModal
+          user={authUser}
+          onClose={() => setProfileModalOpen(false)}
+          onUpdated={(updated) => setAuthUserAndRef(updated)}
+        />
+      )}
+      {changePasswordModalOpen && (
+        <MyChangePasswordModal onClose={() => setChangePasswordModalOpen(false)} />
       )}
     </div>
   )

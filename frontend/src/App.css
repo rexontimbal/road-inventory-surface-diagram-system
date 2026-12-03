@@ -16,42 +16,6 @@
   }
 }
 
-/* Deliberately NOT position:fixed/sticky -- normal document flow, right
-   after the header's spacer. The header's own shrink-on-scroll logic (see
-   .app-header-spacer above) exists specifically because fixed elements
-   reacting to scroll caused a flicker bug; this banner scrolls away with
-   the page instead of adding a second fixed layer that could repeat it. */
-.guest-notice {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 20px;
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: 12.5px;
-  border-bottom: 1px solid var(--warning);
-}
-.guest-notice svg {
-  flex-shrink: 0;
-}
-.guest-notice-link {
-  flex-shrink: 0;
-  background: none;
-  border: none;
-  padding: 0;
-  color: var(--warning);
-  font-weight: 700;
-  text-decoration: underline;
-}
-.guest-notice-link:hover {
-  opacity: 0.8;
-}
-@media print {
-  .guest-notice {
-    display: none;
-  }
-}
-
 .workspace-banner {
   box-sizing: border-box;
   width: 100%;
@@ -310,46 +274,6 @@
   background: rgba(255, 255, 255, 0.16);
 }
 
-.header-signin-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
-  background: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #1f2937;
-  font-size: 13px;
-  font-weight: 600;
-  transition: background 150ms ease, box-shadow 150ms ease;
-}
-.header-signin-btn:hover {
-  background: #f3f4f6;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-}
-.header-signin-btn-icon {
-  flex-shrink: 0;
-}
-.header-auth-skeleton {
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-  animation: header-auth-skeleton-pulse 1.3s ease-in-out infinite;
-}
-@keyframes header-auth-skeleton-pulse {
-  0%,
-  100% {
-    opacity: 0.5;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
 /* User menu (avatar + dropdown) */
 .user-menu {
   position: relative;
@@ -581,53 +505,265 @@
   }
 }
 
-/* Sign-in modal */
-.signin-modal-card {
-  max-width: 380px;
+/* Login page -- full-viewport sign-in gate (App.jsx renders this in place
+   of the whole app shell while signed out; there is no guest/anonymous
+   access). Background echoes the header's own dark navy gradient + blue
+   glow (.app-header, .app-header::before) so it reads as the same system's
+   front door rather than a different product. */
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: linear-gradient(135deg, #0f172a, #1e293b);
+  position: relative;
+  overflow: hidden;
 }
-.signin-modal-error {
-  margin: -8px 0 16px;
+.login-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(900px circle at 50% 0%, rgba(37, 99, 235, 0.25), transparent 65%);
+  pointer-events: none;
+}
+.login-page::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: repeating-linear-gradient(
+    -35deg,
+    rgba(255, 255, 255, 0.04) 0 10px,
+    transparent 10px 24px
+  );
+  pointer-events: none;
+}
+/* Dark-glass card -- same frosted-glass recipe as .toast-pill below (the
+   app's one other "premium dark glass" surface), scaled up into a card
+   instead of a pill, and NOT theme-reactive for the same reason the toast
+   isn't: it's part of this page's own fixed dark chrome. */
+.login-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 400px;
+  padding: 36px 32px 28px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.72);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    0 0 32px rgba(37, 99, 235, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  text-align: center;
+  animation: login-card-enter 320ms ease-out both;
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .login-card {
+    background: #0f172a;
+  }
+}
+@keyframes login-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-card {
+    animation: none;
+  }
+}
+.login-page-logo-wrap {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 18px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #2563eb;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 6px 18px rgba(37, 99, 235, 0.5);
+}
+.login-page-logo {
+  display: block;
+  border-radius: 8px;
+}
+.login-page-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #fff;
+  line-height: 1.3;
+}
+.login-page-subtitle {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+.login-page-divider {
+  height: 1px;
+  margin: 20px 0 18px;
+  background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.35), transparent);
+}
+.login-page-message {
+  margin: 0 0 16px;
+  font-size: 13.5px;
+  color: #c3cbdb;
+}
+.login-page-error {
+  margin: -6px 0 16px;
   padding: 10px 12px;
   border-radius: 8px;
-  background: var(--critical-soft);
-  border: 1px solid var(--critical-border);
-  color: var(--critical);
+  background: rgba(220, 38, 38, 0.15);
+  border: 1px solid rgba(220, 38, 38, 0.35);
+  color: #f3a9a9;
   font-size: 13px;
 }
-.signin-modal-google-wrap {
+.login-page-google-wrap {
   display: flex;
   justify-content: center;
-  margin-bottom: 14px;
+  margin-bottom: 18px;
 }
 .google-signin-btn-slot {
   flex-shrink: 0;
 }
-.signin-modal-unconfigured {
-  color: var(--text-muted);
+.login-page-unconfigured {
+  color: #94a3b8;
   font-size: 13px;
 }
-.signin-modal-verifying {
+.login-page-verifying {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   height: 40px;
-  color: var(--text-secondary);
+  color: #c3cbdb;
   font-size: 13.5px;
 }
-.signin-modal-spinner {
+.login-page-spinner {
   width: 15px;
   height: 15px;
-  border: 2px solid var(--border-strong);
-  border-top-color: var(--accent);
+  border: 2px solid rgba(148, 163, 184, 0.35);
+  border-top-color: #3987e5;
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
 }
-.signin-modal-note {
+.login-page-note {
   margin: 0;
-  text-align: center;
   font-size: 11.5px;
-  color: var(--text-muted);
+  color: #7c8aa3;
+}
+.login-page-signout-link {
+  margin-top: 4px;
+  background: none;
+  border: none;
+  padding: 0;
+  color: #7c8aa3;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.login-page-signout-link:hover {
+  color: #fff;
+}
+/* Scoped overrides for the var()-token-based admin-dashboard classes
+   reused inside ChangePasswordPage (eye-toggle button, password checklist,
+   field error) -- .login-card is always fixed-dark chrome (not theme-
+   reactive, see LoginPage's own top comment), so the theme-aware defaults
+   on those classes (e.g. var(--text-primary), near-black in light mode)
+   would go near-invisible against this dark card in light mode. */
+.login-card .admin-password-toggle {
+  color: #7c8aa3;
+}
+.login-card .admin-password-toggle:hover {
+  color: #fff;
+}
+.login-card .admin-password-checklist li {
+  color: #7c8aa3;
+}
+.login-card .admin-password-checklist li svg {
+  color: #7c8aa3;
+}
+.login-card .admin-password-criterion-met {
+  color: #4ade80;
+}
+.login-card .admin-password-criterion-met svg {
+  color: #4ade80;
+}
+.login-card .admin-field-error {
+  color: #f3a9a9;
+}
+.login-card .admin-form-input-invalid {
+  border-color: #e66767 !important;
+}
+.login-page-divider-labeled {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 16px;
+  color: #7c8aa3;
+  font-size: 12px;
+  background: none;
+  height: auto;
+}
+.login-page-divider-labeled::before,
+.login-page-divider-labeled::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(148, 163, 184, 0.3);
+}
+.login-page-password-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.login-page-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-size: 13.5px;
+}
+.login-page-input::placeholder {
+  color: #7c8aa3;
+}
+.login-page-input:focus {
+  outline: none;
+  border-color: #3987e5;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
+}
+.login-page-submit-btn {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: none;
+  background: #2563eb;
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.login-page-submit-btn:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+.login-page-submit-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .how-to-use-list {
@@ -1338,6 +1474,31 @@ button:focus-visible {
 }
 .header-share-dot {
   display: none;
+}
+
+/* Same pill shape as .header-share-btn, violet instead of blue so it reads
+   as a different kind of action (system administration, not a workspace
+   collaboration feature) at a glance. */
+.header-admin-dashboard-btn {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 14px rgba(124, 58, 237, 0.35);
+  transition: background 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+.header-admin-dashboard-btn:hover {
+  background: linear-gradient(135deg, #9d75f8, #8b5cf6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 18px rgba(124, 58, 237, 0.45);
+  transform: translateY(-1px);
 }
 @media (prefers-reduced-motion: reduce) {
   .header-share-btn {
@@ -3689,6 +3850,870 @@ tbody tr:hover .row-edit-btn,
   background: var(--critical-soft);
   color: var(--critical);
 }
+/* ===== Admin Dashboard -- the admin's dedicated landing page (App.jsx:
+   authUser.is_admin && adminDashboardView), deliberately NOT the
+   road-inventory workspace with a modal on top. Theme-aware (var() tokens),
+   same light/dark behavior as the rest of the app -- NOT a forced-dark
+   page; only small brand accents (logo, active nav, Admin badge) stay a
+   fixed violet, the same way the header's Share button stays fixed blue
+   regardless of theme. */
+.admin-dashboard {
+  min-height: 100vh;
+  display: flex;
+}
+
+/* ----- Sidebar -- typical admin-panel layout: brand, nav list, then an
+   identity/sign-out footer pinned to the bottom via margin-top: auto. ----- */
+.admin-sidebar {
+  flex-shrink: 0;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 14px;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.admin-sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px 18px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.admin-sidebar-logo-wrap {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 14px rgba(124, 58, 237, 0.35);
+  flex-shrink: 0;
+}
+.admin-sidebar-logo {
+  display: block;
+  border-radius: 6px;
+}
+.admin-sidebar-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.admin-sidebar-subtitle {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.admin-sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.admin-sidebar-nav-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+/* Fixed-size centering box for the nav icon -- each icon's own path has a
+   different natural bounding box within its 24x24 viewBox (a grid icon
+   fills corner-to-corner, a document icon sits narrower and offset), so
+   lining them up by SVG size alone left them visually staggered. Centering
+   every icon in the same box regardless of its internal path keeps the
+   whole column flush, independent of which icon is used. */
+.admin-sidebar-nav-icon {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+.admin-sidebar-nav-item:hover {
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+}
+.admin-sidebar-nav-item-active {
+  background: rgba(139, 92, 246, 0.14);
+  color: #8b5cf6;
+}
+.admin-sidebar-nav-item-active:hover {
+  background: rgba(139, 92, 246, 0.2);
+  color: #8b5cf6;
+}
+.admin-sidebar-footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.admin-sidebar-workspace-btn {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.admin-sidebar-workspace-btn:hover {
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+}
+.admin-sidebar-identity {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.admin-sidebar-identity:hover,
+.admin-sidebar-identity-open {
+  background: var(--surface-sunken);
+}
+.admin-sidebar-identity-chevron {
+  flex-shrink: 0;
+  margin-left: 4px;
+  color: var(--text-muted);
+  transition: transform 150ms ease;
+  vertical-align: -1px;
+}
+.admin-sidebar-identity-chevron-open {
+  transform: rotate(180deg);
+}
+.admin-sidebar-avatar {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #7c3aed;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.admin-sidebar-identity-text {
+  min-width: 0;
+}
+.admin-sidebar-identity-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.admin-sidebar-identity-email {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* ----- Main content area ----- */
+.admin-dashboard-main {
+  flex: 1;
+  min-width: 0;
+  padding: 28px 32px 48px;
+  overflow-y: auto;
+}
+.admin-main-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.admin-main-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.admin-main-subtitle {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.admin-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-bottom: 24px;
+}
+@media (max-width: 860px) {
+  .admin-stat-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+.admin-stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+.admin-stat-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.admin-stat-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.admin-dashboard-panel {
+  padding: 20px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+.admin-dashboard-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.admin-dashboard-add-btn svg {
+  flex-shrink: 0;
+}
+.admin-dashboard-add-btn:hover {
+  background: linear-gradient(135deg, #9d75f8, #8b5cf6);
+}
+.admin-dashboard-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.admin-dashboard-input::placeholder {
+  color: var(--text-muted);
+}
+.admin-dashboard-input:focus {
+  outline: none;
+  border-color: #8b5cf6;
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.2);
+}
+.admin-search-input {
+  width: 100%;
+  max-width: 320px;
+  margin-bottom: 14px;
+}
+.admin-create-admin-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.admin-table-wrap {
+  overflow-x: auto;
+}
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.admin-table th {
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+.admin-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-primary);
+  vertical-align: top;
+}
+.admin-table-empty {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 24px 0;
+}
+.admin-table-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.admin-table-avatar {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #7c3aed;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.admin-table-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.admin-table-email {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.admin-table-muted {
+  color: var(--text-muted);
+}
+.admin-table-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.admin-badge,
+.admin-you-badge {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.admin-badge {
+  color: #7c3aed;
+  background: rgba(139, 92, 246, 0.14);
+}
+.admin-you-badge {
+  color: var(--text-muted);
+  background: var(--surface-sunken);
+}
+/* Icon-only row actions (Edit/Admin-toggle/Reset password/Delete) -- same
+   circular icon-button shape as .share-remove-btn, generalized for more
+   than one action per row. */
+.admin-icon-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.admin-icon-btn:hover:not(:disabled) {
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+}
+.admin-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.admin-icon-btn-active {
+  color: #7c3aed;
+  border-color: rgba(139, 92, 246, 0.4);
+  background: rgba(139, 92, 246, 0.1);
+}
+.admin-icon-btn-active:hover:not(:disabled) {
+  background: rgba(139, 92, 246, 0.18);
+  color: #7c3aed;
+}
+.admin-icon-btn-danger {
+  color: var(--critical);
+  border-color: var(--critical-border);
+}
+.admin-icon-btn-danger:hover:not(:disabled) {
+  background: var(--critical-soft);
+  color: var(--critical);
+}
+
+/* ----- Create/edit/reset-password modal (AdminUserFormModal) -- reuses
+   .modal-card/.modal-header/.modal-btn (the same shared modal chrome every
+   other modal in this app uses), so it's light/dark-themed automatically.
+   Wider than the default .modal-card (420px) / .share-modal-card (480px)
+   to fit the grid rows below without cramping. */
+.admin-form-modal-card {
+  max-width: 560px;
+  width: 100%;
+}
+.admin-form-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.admin-form-row {
+  display: grid;
+  gap: 10px;
+}
+.admin-form-row-2 {
+  grid-template-columns: 1fr 1fr;
+}
+.admin-form-row-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+@media (max-width: 520px) {
+  .admin-form-row-2,
+  .admin-form-row-3 {
+    grid-template-columns: 1fr;
+  }
+}
+.admin-form-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.admin-form-input {
+  flex: none;
+  width: 100%;
+}
+.admin-form-select {
+  width: 100%;
+}
+.admin-form-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+/* ----- Temporary password modal (TemporaryPasswordModal) -- violet-tinted
+   notice box, matching this app's own admin-accent color (the Admin
+   badge, the header's Admin Dashboard button) rather than a generic
+   yellow/orange warning palette. */
+.admin-temp-password-card {
+  max-width: 440px;
+  width: 100%;
+}
+.admin-temp-password-notice {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(139, 92, 246, 0.1);
+  border: 1px solid rgba(139, 92, 246, 0.3);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.admin-temp-password-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  margin-bottom: 18px;
+}
+.admin-temp-password-row .admin-form-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  font-family: ui-monospace, 'SF Mono', Consolas, monospace;
+  letter-spacing: 0.02em;
+}
+.admin-temp-password-copy-btn {
+  flex: 0 0 auto;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 150ms ease, border-color 150ms ease;
+  min-width: 72px;
+}
+.admin-temp-password-copy-btn:hover {
+  background: var(--surface-sunken);
+}
+
+.admin-profile-divider {
+  height: 1px;
+  margin: 18px 0;
+  background: var(--border);
+}
+.admin-profile-section-title {
+  margin: 0 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.admin-form-error {
+  margin: -6px 0 2px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--critical-soft);
+  border: 1px solid var(--critical-border);
+  color: var(--critical);
+  font-size: 13px;
+}
+.admin-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.admin-form-input-invalid {
+  border-color: var(--critical) !important;
+}
+.admin-form-input-capitalize {
+  text-transform: capitalize;
+}
+.admin-field-error {
+  font-size: 11.5px;
+  color: var(--critical);
+}
+.admin-field-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.admin-password-field {
+  position: relative;
+  display: flex;
+}
+.admin-password-field .admin-form-input {
+  padding-right: 34px;
+}
+.admin-password-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.admin-password-toggle:hover {
+  color: var(--text-primary);
+}
+.admin-password-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-password-checklist li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.admin-password-checklist li svg {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.admin-password-criterion-met {
+  color: var(--good);
+}
+.admin-password-criterion-met svg {
+  color: var(--good);
+}
+.admin-info-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: help;
+}
+.admin-warning-banner {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.admin-btn-spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+
+/* ----- Mobile sidebar drawer ----- */
+.admin-mobile-toggle {
+  display: none;
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  z-index: 60;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.admin-sidebar-backdrop {
+  display: none;
+}
+@media (max-width: 860px) {
+  .admin-mobile-toggle {
+    display: inline-flex;
+  }
+  .admin-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 55;
+    transform: translateX(-100%);
+    transition: transform 200ms ease;
+    box-shadow: var(--shadow-md);
+  }
+  .admin-sidebar-open {
+    transform: translateX(0);
+  }
+  .admin-sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(15, 23, 42, 0.4);
+  }
+  .admin-dashboard-main {
+    padding-top: 64px;
+  }
+}
+
+/* ----- Sidebar global search ----- */
+.admin-global-search {
+  position: relative;
+  margin-bottom: 10px;
+}
+.admin-global-search-icon {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.admin-global-search-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 10px 0 28px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+.admin-global-search-input::placeholder {
+  color: var(--text-muted);
+}
+.admin-global-search-results {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 10;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+.admin-global-search-result {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.admin-global-search-result:hover {
+  background: var(--surface-sunken);
+}
+.admin-global-search-result-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.admin-global-search-result-email {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ----- Overview charts + system status ----- */
+.admin-chart-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+@media (max-width: 720px) {
+  .admin-chart-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.admin-chart-card {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+}
+.admin-chart-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.admin-chart-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.admin-chart-total {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.admin-chart-svg {
+  width: 100%;
+  height: 56px;
+  display: block;
+}
+.admin-chart-bar {
+  fill: #8b5cf6;
+  opacity: 0.75;
+}
+.admin-status-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.admin-status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.admin-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.admin-status-dot-ok {
+  background: var(--good);
+}
+.admin-status-dot-warning {
+  background: var(--warning);
+}
+.admin-status-dot-error {
+  background: var(--critical);
+}
+
+/* ----- Sortable table headers ----- */
+.admin-sort-th {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.admin-sort-arrow {
+  font-size: 9px;
+}
+
+/* ----- Activity log filter row ----- */
+.admin-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.admin-filter-search {
+  flex: 1;
+  min-width: 200px;
+  margin-bottom: 0;
+}
+
 .share-empty {
   padding: 24px 4px;
   text-align: center;

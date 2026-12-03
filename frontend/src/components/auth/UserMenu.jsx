@@ -16,6 +16,8 @@ export default function UserMenu({
   user,
   onSignOut,
   onOpenHistory,
+  onOpenProfile,
+  onOpenChangePassword,
   workspaceContext,
   onSwitchWorkspace,
   notifications,
@@ -212,6 +214,28 @@ export default function UserMenu({
               }}
             >
               Upload history
+            </button>
+            <button
+              type="button"
+              className="user-menu-item"
+              role="menuitem"
+              onClick={() => {
+                close()
+                onOpenProfile()
+              }}
+            >
+              Profile
+            </button>
+            <button
+              type="button"
+              className="user-menu-item"
+              role="menuitem"
+              onClick={() => {
+                close()
+                onOpenChangePassword()
+              }}
+            >
+              Change password
             </button>
             <div className="user-menu-divider" />
             <button

@@ -1,6 +1,8 @@
-// Rendered in normal document flow right after the header's own spacer,
-// same placement rule as GuestNotice (never position:fixed/sticky -- see
-// that component's comment for why).
+// Rendered in normal document flow right after the header's own spacer --
+// deliberately NOT position:fixed/sticky. The header's own shrink-on-scroll
+// logic exists specifically because fixed elements reacting to scroll
+// caused a flicker bug; this banner scrolls away with the page instead of
+// adding a second fixed layer that could repeat it.
 export default function WorkspaceBanner({ context, onBackToMine }) {
   if (!context || context.mode !== 'shared') return null
 

@@ -1,0 +1,100 @@
+const BASE = '/api/admin'
+
+async function handleResponse(res) {
+  if (!res.ok) {
+    let detail = res.statusText
+    try {
+      const body = await res.json()
+      detail = body.detail || JSON.stringify(body)
+    } catch {
+      // ignore body parse failure, fall back to statusText
+    }
+    throw new Error(detail)
+  }
+  return res.json()
+}
+
+export async function fetchUsers() {
+  const res = await fetch(`${BASE}/users`, { credentials: 'include' })
+  return handleResponse(res)
+}
+
+export async function fetchStats() {
+  const res = await fetch(`${BASE}/stats`, { credentials: 'include' })
+  return handleResponse(res)
+}
+
+export async function fetchActivity({ page = 1, pageSize = 20, search = '', kind = 'all', dateRange = 'all' } = {}) {
+  const params = new URLSearchParams({ page, page_size: pageSize })
+  if (search.trim()) params.set('search', search.trim())
+  if (kind !== 'all') params.set('kind', kind)
+  if (dateRange !== 'all') params.set('date_range', dateRange)
+  const res = await fetch(`${BASE}/activity?${params}`, { credentials: 'include' })
+  return handleResponse(res)
+}
+
+export async function fetchAuditLog({ page = 1, pageSize = 20 } = {}) {
+  const params = new URLSearchParams({ page, page_size: pageSize })
+  const res = await fetch(`${BASE}/audit?${params}`, { credentials: 'include' })
+  return handleResponse(res)
+}
+
+export async function fetchStatTrends() {
+  const res = await fetch(`${BASE}/stats/trends`, { credentials: 'include' })
+  return handleResponse(res)
+}
+
+// No password param -- the backend always generates a temporary one and
+// emails it to the new account (see backend/app/routers/admin.py). The
+// response's `temp_password` is always populated (by product decision, not
+// just on email failure) for the admin to see/copy in TemporaryPasswordModal.
+export async function createUser({ firstName, middleName, lastName, employeeId, email, department, isAdmin = false }) {
+  const res = await fetch(`${BASE}/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({
+      first_name: firstName,
+      middle_name: middleName || null,
+      last_name: lastName,
+      employee_id: employeeId,
+      email,
+      department: department || null,
+      is_admin: isAdmin,
+    }),
+  })
+  return handleResponse(res)
+}
+
+// No email, no password -- email can't be changed after creation at all,
+// and resetting a password is its own dedicated endpoint below (always
+// system-generated, never admin-typed).
+export async function updateUser(userId, { firstName, middleName, lastName, employeeId, department, isAdmin } = {}) {
+  const body = {}
+  if (firstName !== undefined) body.first_name = firstName
+  if (middleName !== undefined) body.middle_name = middleName
+  if (lastName !== undefined) body.last_name = lastName
+  if (employeeId !== undefined) body.employee_id = employeeId
+  if (department !== undefined) body.department = department
+  if (isAdmin !== undefined) body.is_admin = isAdmin
+  const res = await fetch(`${BASE}/users/${userId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(body),
+  })
+  return handleResponse(res)
+}
+
+// Generates a new temp password server-side, emails it, and invalidates
+// the old password immediately. Returns { temp_password, email_sent } --
+// same shape as createUser's response, for the same TemporaryPasswordModal.
+export async function resetPassword(userId) {
+  const res = await fetch(`${BASE}/users/${userId}/reset-password`, { method: 'POST', credentials: 'include' })
+  return handleResponse(res)
+}
+
+export async function deleteUser(userId) {
+  const res = await fetch(`${BASE}/users/${userId}`, { method: 'DELETE', credentials: 'include' })
+  return handleResponse(res)
+}
