@@ -726,11 +726,11 @@
 .login-card .admin-password-checklist li svg {
   color: #7c8aa3;
 }
-.login-card .admin-password-criterion-met {
-  color: #4ade80;
-}
 .login-card .admin-password-criterion-met svg {
   color: #4ade80;
+}
+.login-card .admin-password-criterion-met .admin-password-criterion-label {
+  color: #fff;
 }
 .login-card .admin-field-error {
   color: #f3a9a9;
@@ -4668,12 +4668,21 @@ tbody tr:hover .row-edit-btn,
 .admin-password-checklist li svg {
   flex-shrink: 0;
   color: var(--text-muted);
+  transition: color 200ms ease;
 }
-.admin-password-criterion-met {
-  color: var(--good);
+.admin-password-criterion-label {
+  transition: color 200ms ease;
 }
+/* Icon and label are colored independently (not via a shared parent
+   `color`) so the icon can read as a clear "done" green while the label
+   just brightens, rather than the whole line turning green -- matches
+   every other "met" indicator in this app (checklists, status icons)
+   using color as an accent, not a block fill. */
 .admin-password-criterion-met svg {
   color: var(--good);
+}
+.admin-password-criterion-met .admin-password-criterion-label {
+  color: var(--text-primary);
 }
 .admin-info-dot {
   display: inline-flex;

@@ -180,8 +180,10 @@ export default function MyChangePasswordModal({ onClose }) {
                           <circle cx="12" cy="12" r="3" fill="currentColor" />
                         )}
                       </svg>
-                      {c.label}
-                      {c.label === 'At least 8 characters' ? '' : ' (recommended)'}
+                      <span className="admin-password-criterion-label">
+                        {c.label}
+                        {c.label === 'At least 8 characters' ? '' : ' (recommended)'}
+                      </span>
                     </li>
                   )
                 })}
