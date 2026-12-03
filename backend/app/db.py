@@ -30,7 +30,21 @@ else:
     DATABASE_URL = f"sqlite:///{DATA_DIR / 'road_inventory.db'}"
     IS_SQLITE = True
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False} if IS_SQLITE else {})
+engine = create_engine(
+    DATABASE_URL,
+    connect_args={"check_same_thread": False} if IS_SQLITE else {},
+    # Neon's pooled endpoint silently drops idle connections server-side
+    # (more aggressively than a typical Postgres host) -- without
+    # pool_pre_ping, SQLAlchemy hands out that dead connection from the pool
+    # and the first query on it dies with "SSL connection has been closed
+    # unexpectedly". pre_ping does a cheap round-trip before reuse and
+    # transparently reconnects; pool_recycle is a second safety net so a
+    # connection is never kept past 5 minutes regardless. SQLite has no such
+    # server-side timeout, so neither matters there, but passing them is
+    # harmless.
+    pool_pre_ping=True,
+    pool_recycle=300,
+)
 
 
 @event.listens_for(engine, "connect")
