@@ -59,11 +59,12 @@ export default function LoginPage({ onCredential, onPasswordLogin }) {
   return (
     <div className="login-page">
       <div className="login-card">
-        <div className="login-page-logo-wrap">
-          <img src="/favicon.svg" alt="" width="28" height="28" className="login-page-logo" />
+        <div className="login-page-hero">
+          <div className="login-page-hero-text">
+            <h1 className="login-page-title">Road Inventory &amp; Surface Diagram System</h1>
+            <p className="login-page-subtitle">Excel-Based Road Inventory Management</p>
+          </div>
         </div>
-        <h1 className="login-page-title">Road Inventory &amp; Surface Diagram System</h1>
-        <p className="login-page-subtitle">Excel-Based Road Inventory Management</p>
 
         <div className="login-page-divider" aria-hidden="true" />
 

@@ -588,20 +588,35 @@
     animation: none;
   }
 }
-.login-page-logo-wrap {
-  width: 52px;
-  height: 52px;
-  margin: 0 auto 18px;
-  border-radius: 14px;
+/* Full-width hero banner replacing the old small boxed logo -- bleeds to
+   the card's edges via negative margins equal to .login-card's own
+   padding, rounds only its top two corners to match the card's. The
+   gradient is baked into the SAME background-image as the photo (not a
+   separate overlay element) so it scales/positions as one unit with
+   background-size: cover -- it fades from a light wash at the top (so the
+   photo itself stays visible) down to the card's own dark-glass color,
+   which is what makes the image blend into the form below instead of
+   ending in a hard edge. Title/subtitle sit inside the hero itself,
+   bottom-aligned, so they read as part of the image rather than the
+   separate white-background block they used to be below the old logo. */
+.login-page-hero {
+  position: relative;
+  height: 200px;
+  margin: -36px -32px 20px;
+  border-radius: 20px 20px 0 0;
+  background-image: linear-gradient(to bottom, rgba(15, 23, 42, 0.25) 0%, rgba(15, 23, 42, 0.55) 55%, #0f172a 92%),
+    url('https://images.unsplash.com/photo-1720200260156-8936eb8d9fc4?fm=jpg&q=70&w=1200&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=NHwxMjA3fDA%3D');
+  background-size: cover;
+  background-position: center;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #2563eb;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 6px 18px rgba(37, 99, 235, 0.5);
+  align-items: flex-end;
+  overflow: hidden;
 }
-.login-page-logo {
-  display: block;
-  border-radius: 8px;
+.login-page-hero-text {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 0 32px 16px;
 }
 .login-page-title {
   margin: 0;
