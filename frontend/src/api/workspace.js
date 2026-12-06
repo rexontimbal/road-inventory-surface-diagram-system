@@ -46,6 +46,14 @@ export async function markNotificationsSeen(shareId = null) {
   return handleResponse(res)
 }
 
+// Every OTHER registered account -- backs the Share modal's email
+// autocomplete so the owner can only pick an account create_or_update_share
+// will actually accept, instead of typing an email it would reject.
+export async function fetchShareableUsers() {
+  const res = await fetch(`${BASE}/shareable-users`, { credentials: 'include' })
+  return handleResponse(res)
+}
+
 export async function fetchShares() {
   const res = await fetch(`${BASE}/shares`, { credentials: 'include' })
   return handleResponse(res)

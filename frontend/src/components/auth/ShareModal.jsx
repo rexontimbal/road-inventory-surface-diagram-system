@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import CustomSelect from '../common/CustomSelect'
 import { useModalLayer } from '../common/useModalLayer'
 import { getFullscreenPortalRoot } from '../../utils/fullscreenPortal'
-import { createShare, fetchShares, removeShare, updateShareRole } from '../../api/workspace'
+import { createShare, fetchShareableUsers, fetchShares, removeShare, updateShareRole } from '../../api/workspace'
 import { showConfirm, showToast } from '../common/DialogProvider'
 
 const ROLE_OPTIONS = [
@@ -49,9 +49,15 @@ export default function ShareModal({ ownerName, ownerEmail, onClose }) {
   const [email, setEmail] = useState('')
   const [role, setRole] = useState('viewer')
   const [sharing, setSharing] = useState(false)
+  const [shareError, setShareError] = useState(null)
   const [data, setData] = useState(null) // { owner, people }
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState(null)
+  // Every other registered account -- the autocomplete only ever offers a
+  // real one, so create_or_update_share's "email isn't registered"
+  // rejection becomes unreachable through this form (still handled below,
+  // defensively, in case the list is stale by the time of submit).
+  const [shareableUsers, setShareableUsers] = useState([])
   const cardRef = useRef(null)
   const firstFocusableRef = useRef(null)
   const { zIndex, isTop } = useModalLayer()
@@ -67,6 +73,20 @@ export default function ShareModal({ ownerName, ownerEmail, onClose }) {
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    fetchShareableUsers()
+      .then((res) => {
+        if (!cancelled) setShareableUsers(res)
+      })
+      .catch((err) => {
+        if (!cancelled) showToast({ variant: 'danger', message: `Could not load users: ${err.message}` })
       })
     return () => {
       cancelled = true
@@ -114,6 +134,7 @@ export default function ShareModal({ ownerName, ownerEmail, onClose }) {
     const trimmed = email.trim()
     if (!trimmed) return
     setSharing(true)
+    setShareError(null)
     try {
       const person = await createShare(trimmed, role)
       setData((d) => {
@@ -124,12 +145,13 @@ export default function ShareModal({ ownerName, ownerEmail, onClose }) {
       setRole('viewer')
       showToast({
         variant: 'success',
-        message: person.pending
-          ? `Invited ${trimmed} as ${person.role === 'editor' ? 'Editor' : 'Viewer'} -- access starts once they sign in.`
-          : `Shared with ${person.name || trimmed} as ${person.role === 'editor' ? 'Editor' : 'Viewer'}`,
+        message: `Shared with ${person.name || trimmed} as ${person.role === 'editor' ? 'Editor' : 'Viewer'}`,
       })
     } catch (err) {
-      showToast({ variant: 'danger', message: `Could not share: ${err.message}` })
+      // Shown inline under the field (not a toast) -- this is specifically
+      // about what's wrong with the email just picked/typed, not a
+      // generic failure notification.
+      setShareError(err.message)
     } finally {
       setSharing(false)
     }
@@ -169,6 +191,13 @@ export default function ShareModal({ ownerName, ownerEmail, onClose }) {
   }
 
   if (zIndex == null) return null
+
+  // Excludes anyone who already has access -- re-picking them from the
+  // dropdown to change their role happens in the list below instead.
+  const alreadySharedEmails = new Set((data?.people || []).map((p) => p.email.toLowerCase()))
+  const emailOptions = shareableUsers
+    .filter((u) => !alreadySharedEmails.has(u.email.toLowerCase()))
+    .map((u) => ({ value: u.email, label: u.name, email: u.email, avatarUrl: u.avatar_url }))
 
   return createPortal(
     <div
@@ -216,26 +245,50 @@ export default function ShareModal({ ownerName, ownerEmail, onClose }) {
           {ownerEmail ? ` (${ownerEmail})` : ''}
         </p>
 
-        <form className="share-invite-row" onSubmit={handleShare}>
-          <input
-            type="email"
-            className="share-email-input"
-            placeholder="Email address"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          <CustomSelect
-            size="sm"
-            value={role}
-            onChange={setRole}
-            options={ROLE_OPTIONS}
-            ariaLabel="Role"
-            triggerClassName="share-role-select"
-          />
-          <button type="submit" className="btn-compact share-btn" disabled={sharing || !email.trim()}>
-            {sharing ? 'Sharing…' : 'Share'}
-          </button>
+        <form onSubmit={handleShare}>
+          <div className="share-invite-row">
+            <CustomSelect
+              size="sm"
+              value={email}
+              onChange={(v) => {
+                setEmail(v)
+                setShareError(null)
+              }}
+              options={emailOptions}
+              ariaLabel="Email address"
+              triggerClassName="share-email-select"
+              placeholder="Select a registered user…"
+              searchable
+              searchPlaceholder="Search by name or email…"
+              getSearchText={(o) => `${o.label} ${o.email}`}
+              renderOption={(o) => (
+                <span className="share-email-option">
+                  <PersonAvatar name={o.label} avatarUrl={o.avatarUrl} />
+                  <span className="share-email-option-text">
+                    <span className="share-email-option-name">{o.label}</span>
+                    <span className="share-email-option-email">{o.email}</span>
+                  </span>
+                </span>
+              )}
+            />
+            <CustomSelect
+              size="sm"
+              value={role}
+              onChange={setRole}
+              options={ROLE_OPTIONS}
+              ariaLabel="Role"
+              triggerClassName="share-role-select"
+            />
+            <button type="submit" className="btn-compact share-btn" disabled={sharing || !email}>
+              {sharing ? 'Sharing…' : 'Share'}
+            </button>
+          </div>
+          {shareError && <p className="admin-field-error share-invite-error">{shareError}</p>}
+          {!shareError && shareableUsers.length === 0 && (
+            <p className="share-invite-hint">
+              No other registered accounts yet -- ask your Administrator to create one first.
+            </p>
+          )}
         </form>
 
         <div className="share-people-label">People with access</div>

@@ -25,30 +25,21 @@ def _fake_google_verify(sub, email, name):
     return fn
 
 
-def test_pending_invite_then_first_sign_in_counts_as_one_unseen(client, make_user, make_password_user, as_user):
-    """The share row is created (and already correctly unseen) BEFORE the
-    invited person has ever signed in -- sign-in's pending-invite
-    activation only sets user_id on that row, so it must still read as a
-    brand new notification the moment they do. This was never actually
-    broken (see the sibling test below for the real regression), but it's
-    the scenario from the bug report and worth locking in directly.
-
-    The invited person's account is admin-created up front (password_hash
-    set, no google_id) -- sign-in is no longer what MINTS an account (see
-    auth_google's "link-only, not sign-up" policy), just what activates a
-    pending invite already waiting for that email."""
+def test_sharing_with_registered_user_counts_as_one_unseen_notification(client, make_user, make_password_user, as_user):
+    """Confirms the share notification still fires correctly now that
+    create_or_update_share only ever creates an IMMEDIATE grant (the invited
+    email already belongs to a real, admin-created account) -- pending
+    invites for an email with no account yet are rejected outright, see
+    test_sharing.py's test_sharing_rejects_unregistered_email."""
     owner = make_user("Owner-Pending", "owner-pending-notif@example.com")
+    make_password_user("New Person", "newperson-pending-notif@example.com", "newperson-pending-password")
 
     with as_user(owner):
         share_res = client.post(
             "/api/workspace/shares", json={"email": "newperson-pending-notif@example.com", "role": "viewer"}
         )
-    assert share_res.json()["pending"] is True
-
-    # Admin creates the account AFTER the invite was sent -- still pending
-    # until the invitee actually signs in (create_user doesn't touch
-    # WorkspaceShare rows).
-    make_password_user("New Person", "newperson-pending-notif@example.com", "newperson-pending-password")
+    assert share_res.status_code == 200
+    assert share_res.json()["pending"] is False
 
     signin_res = client.post(
         "/api/auth/login",

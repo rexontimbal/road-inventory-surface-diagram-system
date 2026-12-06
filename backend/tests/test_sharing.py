@@ -1,8 +1,10 @@
 """Covers Google-Sheets-style sharing: role enforcement on the backend
 (Viewer can't write, Editor can't manage sharing), access revocation taking
-effect immediately (not just on the next explicit switch), and a pending
-invite (shared with an email that hasn't signed in yet) activating on that
-email's first real sign-in."""
+effect immediately (not just on the next explicit switch), and that sharing
+to an unregistered email is rejected outright rather than creating a
+pending invite -- every account in this system is admin-created, never
+self-registered, so there would be no way for an unregistered email to
+ever sign in and claim one."""
 
 from app.auth import create_session_token
 from app.scope import Scope
@@ -150,58 +152,80 @@ def test_removed_user_loses_access_immediately(client, make_user, as_user):
     assert roads_after.json() == []  # back to their own (empty) workspace, not an error
 
 
-def test_pending_invite_activates_on_first_sign_in(client, make_user, make_password_user, as_user, monkeypatch):
-    """Admin creates the invitee's account up front (see auth_google's
-    "link-only, not sign-up" policy -- Google can no longer mint a new
-    account on its own), then they link Google to it on first sign-in; the
-    pending invite activates exactly the same way it would have for a
-    password sign-in. The Google claims' name ("New Person") overwriting
-    the admin-chosen placeholder name is deliberate -- linking always syncs
-    name/avatar from the verified Google identity."""
-    owner = make_user("Owner4", "owner-pending-test@example.com")
+def test_sharing_rejects_unregistered_email(client, make_user, as_user):
+    """Every account in this system is admin-created, never self-registered
+    (see routers/admin.py) -- an email with no matching account has no way
+    to ever sign in and claim a pending invite, so create_or_update_share
+    rejects it outright instead of creating one."""
+    owner = make_user("Owner4", "owner-unregistered-test@example.com")
 
     with as_user(owner):
         share_res = client.post(
-            "/api/workspace/shares", json={"email": "newperson-pending-test@example.com", "role": "viewer"}
+            "/api/workspace/shares", json={"email": "never-created@example.com", "role": "viewer"}
         )
-    assert share_res.status_code == 200
-    assert share_res.json()["pending"] is True
-    share_id = share_res.json()["id"]
+    assert share_res.status_code == 400
+    assert "not registered" in share_res.json()["detail"]
 
-    # Admin creates the account AFTER the invite was sent -- still pending
-    # until the invitee actually signs in (create_user doesn't touch
-    # WorkspaceShare rows).
-    make_password_user("Placeholder Name", "newperson-pending-test@example.com", "newperson-pending-password")
 
-    def fake_verify_google_id_token(token):
-        return {
-            "sub": "google-id-newperson-pending-test",
-            "email": "newperson-pending-test@example.com",
-            "name": "New Person",
-            "picture": None,
-            "email_verified": True,
-        }
-
-    monkeypatch.setattr("app.routers.auth.verify_google_id_token", fake_verify_google_id_token)
-    signin_res = client.post("/api/auth/google", json={"id_token": "fake-token-not-checked"})
-    assert signin_res.status_code == 200
-    new_user_id = signin_res.json()["user"]["id"]
-    assert signin_res.json()["user"]["must_change_password"] is False
+def test_sharing_with_a_registered_user_is_immediate_not_pending(client, make_user, make_password_user, as_user):
+    """The only path create_or_update_share allows now: the invited email
+    already belongs to a real account, so access is immediate (pending is
+    always False) -- no activate-on-sign-in step needed."""
+    owner = make_user("Owner5", "owner-registered-test@example.com")
+    make_password_user("Placeholder Name", "registered-person-test@example.com", "registered-person-password")
 
     with as_user(owner):
-        shares_res = client.get("/api/workspace/shares")
-    person = next(p for p in shares_res.json()["people"] if p["id"] == share_id)
-    assert person["pending"] is False
-    assert person["name"] == "New Person"
+        share_res = client.post(
+            "/api/workspace/shares", json={"email": "registered-person-test@example.com", "role": "viewer"}
+        )
+    assert share_res.status_code == 200
+    assert share_res.json()["pending"] is False
+    assert share_res.json()["name"] == "Placeholder Name"
 
-    # The now-activated grant works for real, through the same cookie-based
-    # switch flow as any other established collaborator.
+
+def test_shareable_users_lists_every_other_account(client, make_password_user):
+    # list_shareable_users reads the signed-in user straight off the real
+    # session cookie (_require_signed_in_user calls get_current_user
+    # directly), not the as_user fixture's get_scope override -- same
+    # pattern test_notifications.py already uses for this reason.
+    make_password_user("Caller", "shareable-caller@example.com", "shareable-caller-password")
+    make_password_user("Other Person", "shareable-other@example.com", "shareable-other-password")
+    client.post("/api/auth/login", json={"email": "shareable-caller@example.com", "password": "shareable-caller-password"})
+
+    res = client.get("/api/workspace/shareable-users")
+    assert res.status_code == 200
+    emails = {u["email"] for u in res.json()}
+    assert "shareable-other@example.com" in emails
+    assert "shareable-caller@example.com" not in emails
+
+
+def test_established_share_switch_flow(client, make_user, make_password_user, as_user):
+    """Renamed from the old pending-invite test -- keeps the same
+    "share -> switch into that workspace" coverage, just starting from an
+    already-registered account (the only kind create_or_update_share
+    allows now) instead of an invite that activates on later sign-in."""
+    owner = make_user("Owner4b", "owner-switch-test@example.com")
+    make_password_user("New Person", "newperson-switch-test@example.com", "newperson-switch-password")
+    signin_res = client.post(
+        "/api/auth/login",
+        json={"email": "newperson-switch-test@example.com", "password": "newperson-switch-password"},
+    )
+    assert signin_res.status_code == 200
+    new_user_id = signin_res.json()["user"]["id"]
+
+    with as_user(owner):
+        share_res = client.post(
+            "/api/workspace/shares", json={"email": "newperson-switch-test@example.com", "role": "viewer"}
+        )
+    assert share_res.status_code == 200
+    assert share_res.json()["pending"] is False
+
+    client.cookies.set("session", create_session_token(new_user_id))
     switch_res = client.post("/api/workspace/switch", json={"owner_user_id": owner.user_id})
     assert switch_res.status_code == 200
     context_res = client.get("/api/workspace/context")
     assert context_res.json()["mode"] == "shared"
     assert context_res.json()["role"] == "viewer"
-    assert new_user_id == signin_res.json()["user"]["id"]
 
 
 def test_editor_can_edit_segment_in_shared_workspace(client, make_user, as_user, upload_fixture_as, shared_scope):
