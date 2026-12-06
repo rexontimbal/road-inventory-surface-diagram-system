@@ -369,6 +369,26 @@ def _ensure_schema_postgres():
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN department TEXT")
         conn.exec_driver_sql("ALTER TABLE users ALTER COLUMN google_id DROP NOT NULL")
 
+        # system_settings existed (auto-generate-employee-id columns only)
+        # before the General/Security/Data-management Settings cards added
+        # these -- Base.metadata.create_all only creates missing TABLES, so
+        # a table that already existed needs these added explicitly, same
+        # as every other migration in this function.
+        settings_cols = _pg_table_columns(conn, "system_settings")
+        if "system_name" not in settings_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE system_settings ADD COLUMN system_name TEXT NOT NULL "
+                "DEFAULT 'Road Inventory & Surface Diagram System'"
+            )
+            conn.exec_driver_sql(
+                "ALTER TABLE system_settings ADD COLUMN agency_name TEXT NOT NULL DEFAULT 'Road Inventory Management'"
+            )
+            conn.exec_driver_sql("ALTER TABLE system_settings ADD COLUMN session_timeout_minutes INTEGER NOT NULL DEFAULT 120")
+            conn.exec_driver_sql(
+                "ALTER TABLE system_settings ADD COLUMN enforce_strong_passwords BOOLEAN NOT NULL DEFAULT FALSE"
+            )
+            conn.exec_driver_sql("ALTER TABLE system_settings ADD COLUMN force_logout_epoch TEXT")
+
         conn.commit()
 
 
@@ -546,6 +566,23 @@ def ensure_schema():
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN employee_id TEXT")
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN department TEXT")
             conn.exec_driver_sql("CREATE UNIQUE INDEX idx_users_employee_id ON users(employee_id)")
+
+        # Same reasoning as the Postgres branch above -- system_settings
+        # existed (auto-generate-employee-id columns only) before these.
+        settings_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(system_settings)").fetchall()}
+        if "system_name" not in settings_cols:
+            conn.exec_driver_sql(
+                "ALTER TABLE system_settings ADD COLUMN system_name TEXT NOT NULL "
+                "DEFAULT 'Road Inventory & Surface Diagram System'"
+            )
+            conn.exec_driver_sql(
+                "ALTER TABLE system_settings ADD COLUMN agency_name TEXT NOT NULL DEFAULT 'Road Inventory Management'"
+            )
+            conn.exec_driver_sql("ALTER TABLE system_settings ADD COLUMN session_timeout_minutes INTEGER NOT NULL DEFAULT 120")
+            conn.exec_driver_sql(
+                "ALTER TABLE system_settings ADD COLUMN enforce_strong_passwords BOOLEAN NOT NULL DEFAULT 0"
+            )
+            conn.exec_driver_sql("ALTER TABLE system_settings ADD COLUMN force_logout_epoch TEXT")
 
         # Commits (and so closes out) the schema-migration transaction above
         # before the legacy-data migration runs -- it needs to toggle

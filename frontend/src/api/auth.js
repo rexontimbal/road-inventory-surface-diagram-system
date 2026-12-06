@@ -14,6 +14,14 @@ async function handleResponse(res) {
   return res.json()
 }
 
+// Unauthenticated -- the login page needs the system/agency name before
+// anyone has signed in, so it can't go through the admin-gated
+// /api/admin/settings. See backend/app/main.py's public_settings.
+export async function fetchPublicSettings() {
+  const res = await fetch('/api/settings/public')
+  return handleResponse(res)
+}
+
 export async function signInWithGoogle(idToken) {
   const res = await fetch(`${BASE}/google`, {
     method: 'POST',

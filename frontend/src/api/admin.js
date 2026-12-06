@@ -126,3 +126,45 @@ export async function updateSettings(patch) {
   })
   return handleResponse(res)
 }
+
+// Invalidates every outstanding session system-wide, including the
+// calling admin's own if it predates this call by enough -- see
+// routers/admin.py's force_logout_all / app/auth.py's get_current_user.
+export async function forceLogoutAll() {
+  const res = await fetch(`${BASE}/settings/force-logout-all`, { method: 'POST', credentials: 'include' })
+  return handleResponse(res)
+}
+
+// Triggers a real browser download of the response body -- GET requests
+// carry the session cookie automatically (same-origin), so no extra auth
+// wiring is needed beyond credentials: 'include'.
+async function downloadFile(path, filename) {
+  const res = await fetch(`${BASE}${path}`, { credentials: 'include' })
+  if (!res.ok) {
+    let detail = res.statusText
+    try {
+      const body = await res.json()
+      detail = body.detail || JSON.stringify(body)
+    } catch {
+      // ignore body parse failure, fall back to statusText
+    }
+    throw new Error(detail)
+  }
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
+export function exportUsersCsv() {
+  return downloadFile('/users/export', 'users.csv')
+}
+
+export function exportAuditLogCsv() {
+  return downloadFile('/audit/export', 'audit_log.csv')
+}

@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -8,12 +9,13 @@ from app.auth import (
     cookie_kwargs,
     create_session_token,
     get_current_user,
+    get_session_timeout_seconds,
     hash_password,
     verify_google_id_token,
     verify_password,
 )
 from app.db import get_db
-from app.models import User, WorkspaceShare
+from app.models import SystemSettings, User, WorkspaceShare
 from app.schemas import ChangePasswordIn, GoogleAuthIn, LoginIn, MeOut, MyProfileUpdateIn, UserOut
 from app.scope import ACTIVE_WORKSPACE_COOKIE_NAME, normalize_email
 
@@ -111,8 +113,9 @@ def auth_google(body: GoogleAuthIn, request: Request, response: Response, db: Se
     db.refresh(user)
     _activate_pending_invites(db, user)
 
-    token = create_session_token(user.id)
-    response.set_cookie(SESSION_COOKIE_NAME, token, **cookie_kwargs(request))
+    ttl_seconds = get_session_timeout_seconds(db)
+    token = create_session_token(user.id, ttl_seconds=ttl_seconds)
+    response.set_cookie(SESSION_COOKIE_NAME, token, **cookie_kwargs(request, max_age=ttl_seconds))
     # Defensive, not just belt-and-suspenders: a browser that signs in as a
     # DIFFERENT Google account without ever clicking this app's own "Sign
     # out" (picking a different account from Google's own chooser instead)
@@ -144,8 +147,9 @@ def auth_login(body: LoginIn, request: Request, response: Response, db: Session 
     db.refresh(user)
     _activate_pending_invites(db, user)
 
-    token = create_session_token(user.id)
-    response.set_cookie(SESSION_COOKIE_NAME, token, **cookie_kwargs(request))
+    ttl_seconds = get_session_timeout_seconds(db)
+    token = create_session_token(user.id, ttl_seconds=ttl_seconds)
+    response.set_cookie(SESSION_COOKIE_NAME, token, **cookie_kwargs(request, max_age=ttl_seconds))
     # Same reasoning as the Google sign-in path above.
     response.delete_cookie(ACTIVE_WORKSPACE_COOKIE_NAME, path="/")
     return {"user": _user_out(user)}
@@ -202,6 +206,21 @@ def change_password(body: ChangePasswordIn, user: User | None = Depends(get_curr
         raise HTTPException(status_code=401, detail="Current password is incorrect")
     if len(body.new_password) < MIN_PASSWORD_LENGTH:
         raise HTTPException(status_code=400, detail=f"New password must be at least {MIN_PASSWORD_LENGTH} characters")
+    settings = db.query(SystemSettings).filter(SystemSettings.id == 1).first()
+    if settings and settings.enforce_strong_passwords:
+        # Same three criteria the frontend's checklist already shows as
+        # "recommended" (MyChangePasswordModal/ChangePasswordPage) --
+        # Settings.enforce_strong_passwords just makes them mandatory here
+        # too, server-side, instead of only advisory.
+        missing = []
+        if not re.search(r"[A-Z]", body.new_password):
+            missing.append("an uppercase letter")
+        if not re.search(r"[0-9]", body.new_password):
+            missing.append("a number")
+        if not re.search(r"[^A-Za-z0-9]", body.new_password):
+            missing.append("a special character")
+        if missing:
+            raise HTTPException(status_code=400, detail=f"Password must include {', '.join(missing)}")
 
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False

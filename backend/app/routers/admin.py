@@ -1,8 +1,11 @@
+import csv
+import io
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -83,6 +86,10 @@ def _settings_out(settings: SystemSettings) -> SystemSettingsOut:
         auto_generate_employee_id=settings.auto_generate_employee_id,
         employee_id_year_mode=settings.employee_id_year_mode,
         employee_id_fixed_year=settings.employee_id_fixed_year,
+        system_name=settings.system_name,
+        agency_name=settings.agency_name,
+        session_timeout_minutes=settings.session_timeout_minutes,
+        enforce_strong_passwords=settings.enforce_strong_passwords,
     )
 
 
@@ -125,6 +132,56 @@ def _write_audit(db: Session, admin: User, action: str, target: User | None, tar
 def list_users(db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
     users = db.query(User).order_by(User.created_at).all()
     return [_user_out(u) for u in users]
+
+
+def _csv_response(rows: list[list[str]], header: list[str], filename: str) -> StreamingResponse:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(header)
+    writer.writerows(rows)
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+@router.get("/users/export")
+def export_users_csv(db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    users = db.query(User).order_by(User.created_at).all()
+    rows = [
+        [
+            u.name,
+            u.email,
+            u.employee_id or "",
+            "Admin" if u.is_admin else "User",
+            "Google" if u.google_id else "Password",
+            u.department or "",
+            u.created_at,
+            u.last_login_at,
+        ]
+        for u in users
+    ]
+    return _csv_response(
+        rows, ["Name", "Email", "Employee ID", "Role", "Method", "Department", "Created At", "Last Login"], "users.csv"
+    )
+
+
+@router.get("/audit/export")
+def export_audit_log_csv(db: Session = Depends(get_db), _admin: User = Depends(require_admin)):
+    """Every row, unpaginated -- unlike GET /audit (which pages for the UI
+    table), a CSV export is expected to be the complete record."""
+    entries = db.query(AdminAuditLogEntry).order_by(AdminAuditLogEntry.timestamp.desc()).all()
+    rows = []
+    for e in entries:
+        changes = json.loads(e.changes_json or "[]")
+        changes_str = "; ".join(
+            f"{c['field']}: {c.get('old')} -> {c['new']}" if c.get("old") is not None else f"{c['field']}: {c['new']}"
+            for c in changes
+        )
+        rows.append([e.timestamp, e.action, e.actor_name or "", e.target_email or "", changes_str])
+    return _csv_response(rows, ["Timestamp", "Action", "Changed By", "Target Account", "Changes"], "audit_log.csv")
 
 
 @router.get("/stats", response_model=AdminStatsOut)
@@ -277,9 +334,40 @@ def update_settings(
         settings.employee_id_year_mode = body.employee_id_year_mode
     if body.employee_id_fixed_year is not None:
         settings.employee_id_fixed_year = body.employee_id_fixed_year
+    if body.system_name is not None:
+        name = body.system_name.strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="System name can't be empty")
+        settings.system_name = name
+    if body.agency_name is not None:
+        agency = body.agency_name.strip()
+        if not agency:
+            raise HTTPException(status_code=400, detail="Agency name can't be empty")
+        settings.agency_name = agency
+    if body.session_timeout_minutes is not None:
+        if body.session_timeout_minutes <= 0:
+            raise HTTPException(status_code=400, detail="Session timeout must be a positive number of minutes")
+        settings.session_timeout_minutes = body.session_timeout_minutes
+    if body.enforce_strong_passwords is not None:
+        settings.enforce_strong_passwords = body.enforce_strong_passwords
     db.commit()
     db.refresh(settings)
     return _settings_out(settings)
+
+
+@router.post("/settings/force-logout-all")
+def force_logout_all(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Invalidates every outstanding session at once -- including the
+    calling admin's own, since sessions are stateless signed JWTs with no
+    per-session revocation list; bumping this shared epoch (checked by
+    app/auth.py's get_current_user) is the only way to invalidate all of
+    them together. Logged to the audit trail since it's a disruptive,
+    system-wide action."""
+    settings = _get_or_create_settings(db)
+    settings.force_logout_epoch = datetime.now(timezone.utc).isoformat()
+    _write_audit(db, admin, "force_logout_all", None, admin.email, [{"field": "sessions", "old": None, "new": "all revoked"}])
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/settings/preview-employee-id")

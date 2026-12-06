@@ -266,7 +266,7 @@ export default function AdminDashboard({ currentUser, onGoToWorkspace, onSignOut
           </div>
           <div>
             <div className="admin-sidebar-title">Admin</div>
-            <div className="admin-sidebar-subtitle">Road Inventory System</div>
+            <div className="admin-sidebar-subtitle">{settings?.agency_name || 'Road Inventory System'}</div>
           </div>
         </div>
 
@@ -1112,7 +1112,12 @@ function ActivitySection() {
 }
 
 const AUDIT_PAGE_SIZE = 20
-const AUDIT_ACTION_LABEL = { create_user: 'Created account', update_user: 'Updated account', delete_user: 'Deleted account' }
+const AUDIT_ACTION_LABEL = {
+  create_user: 'Created account',
+  update_user: 'Updated account',
+  delete_user: 'Deleted account',
+  force_logout_all: 'Forced logout of all users',
+}
 
 function AuditSection() {
   const [page, setPage] = useState(1)

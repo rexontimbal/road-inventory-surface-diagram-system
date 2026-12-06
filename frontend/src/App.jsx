@@ -23,7 +23,7 @@ import {
 } from './api/roads'
 import { parseDpwhStation } from './utils/chainage'
 import { readUploadMeta, writeUploadMeta } from './utils/uploadMeta'
-import { fetchMe, signInWithGoogle, signInWithPassword, signOut } from './api/auth'
+import { fetchMe, fetchPublicSettings, signInWithGoogle, signInWithPassword, signOut } from './api/auth'
 import { fetchWorkspaceContext, switchWorkspace, fetchNotifications, markNotificationsSeen, fetchShares } from './api/workspace'
 import { readActiveWorkspaceOwnerId, writeActiveWorkspaceOwnerId } from './utils/activeWorkspace'
 import { showToast } from './components/common/DialogProvider'
@@ -96,6 +96,30 @@ export default function App() {
   // /api/auth/me check resolves.
   const [authUser, setAuthUser] = useState(null)
   const [authChecked, setAuthChecked] = useState(false)
+  // Admin-configurable branding (Settings page), shown on the login page,
+  // header, and admin sidebar -- fetched once via the unauthenticated
+  // /api/settings/public (the login page needs it before anyone's signed
+  // in). Defaults match this app's actual original hardcoded copy, so a
+  // fresh deploy with no settings row yet (or a fetch failure) looks
+  // identical to before this feature existed.
+  const [branding, setBranding] = useState({
+    system_name: 'Road Inventory & Surface Diagram System',
+    agency_name: 'Road Inventory Management',
+  })
+
+  useEffect(() => {
+    fetchPublicSettings()
+      .then(setBranding)
+      .catch(() => {
+        // Non-fatal -- the hardcoded defaults above already match today's
+        // actual copy, so a failed fetch just means "settings haven't
+        // been customized," not a broken page.
+      })
+  }, [])
+
+  useEffect(() => {
+    document.title = branding.system_name
+  }, [branding.system_name])
   // Mirrors authUser.id, updated in the SAME call as setAuthUser (not a
   // separate effect) -- the active-workspace localStorage key is scoped by
   // this id (see utils/activeWorkspace.js), and reading it correctly
@@ -803,7 +827,14 @@ export default function App() {
     return <div className="login-page" aria-hidden="true" />
   }
   if (!authUser) {
-    return <LoginPage onCredential={handleGoogleCredential} onPasswordLogin={handlePasswordLogin} />
+    return (
+      <LoginPage
+        onCredential={handleGoogleCredential}
+        onPasswordLogin={handlePasswordLogin}
+        systemName={branding.system_name}
+        agencyName={branding.agency_name}
+      />
+    )
   }
   if (authUser.must_change_password) {
     return (
@@ -834,6 +865,7 @@ export default function App() {
         summary={networkSummary}
         onOpenNetworkBreakdown={() => setNetworkBreakdownOpen(true)}
         authUser={authUser}
+        systemName={branding.system_name}
         onSignOut={handleSignOut}
         signingOut={signingOut}
         onOpenHistory={handleOpenHistoryFromHeader}

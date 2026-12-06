@@ -37,7 +37,12 @@ function EyeIcon({ visible }) {
 // admin-created email/password account -- but Google is link-only, not
 // sign-up (see backend/app/routers/auth.py's auth_google): every account
 // is admin-created, Google just authenticates one that already exists.
-export default function LoginPage({ onCredential, onPasswordLogin }) {
+export default function LoginPage({
+  onCredential,
+  onPasswordLogin,
+  systemName = 'Road Inventory & Surface Diagram System',
+  agencyName = 'Road Inventory Management',
+}) {
   const [verifying, setVerifying] = useState(false)
   const [error, setError] = useState(null)
   const [email, setEmail] = useState('')
@@ -87,8 +92,8 @@ export default function LoginPage({ onCredential, onPasswordLogin }) {
       <div className="login-card">
         <div className="login-page-hero">
           <div className="login-page-hero-text">
-            <h1 className="login-page-title">Road Inventory &amp; Surface Diagram System</h1>
-            <p className="login-page-subtitle">Excel-Based Road Inventory Management</p>
+            <h1 className="login-page-title">{systemName}</h1>
+            <p className="login-page-subtitle">{agencyName}</p>
           </div>
         </div>
 

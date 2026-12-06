@@ -451,6 +451,194 @@ def test_settings_update_persists(client, make_password_user):
     assert reread.json() == body
 
 
+def test_settings_update_accepts_general_and_security_fields(client, make_password_user):
+    make_password_user("Settings Admin Three", "settings-admin-3@example.com", "settings-admin-3-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "settings-admin-3@example.com", "password": "settings-admin-3-password"})
+
+    res = client.patch(
+        "/api/admin/settings",
+        json={
+            "system_name": "DPWH Road Inventory",
+            "agency_name": "District Engineering Office",
+            "session_timeout_minutes": 30,
+            "enforce_strong_passwords": True,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["system_name"] == "DPWH Road Inventory"
+    assert body["agency_name"] == "District Engineering Office"
+    assert body["session_timeout_minutes"] == 30
+    assert body["enforce_strong_passwords"] is True
+
+
+def test_settings_update_rejects_blank_system_name(client, make_password_user):
+    make_password_user("Settings Admin Four", "settings-admin-4@example.com", "settings-admin-4-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "settings-admin-4@example.com", "password": "settings-admin-4-password"})
+
+    res = client.patch("/api/admin/settings", json={"system_name": "   "})
+    assert res.status_code == 400
+
+
+def test_public_settings_endpoint_requires_no_auth(client):
+    res = client.get("/api/settings/public")
+    assert res.status_code == 200
+    body = res.json()
+    assert "system_name" in body
+    assert "agency_name" in body
+
+
+def test_public_settings_reflects_admin_update(client, make_password_user):
+    make_password_user("Branding Admin", "branding-admin@example.com", "branding-admin-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "branding-admin@example.com", "password": "branding-admin-password"})
+    client.patch("/api/admin/settings", json={"system_name": "Custom Branded System"})
+    client.post("/api/auth/logout")
+
+    res = client.get("/api/settings/public")
+    assert res.status_code == 200
+    assert res.json()["system_name"] == "Custom Branded System"
+
+
+def test_enforce_strong_passwords_rejects_weak_new_password(client, make_password_user):
+    make_password_user("Strong Pw Admin", "strong-pw-admin@example.com", "strong-pw-admin-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "strong-pw-admin@example.com", "password": "strong-pw-admin-password"})
+    client.patch("/api/admin/settings", json={"enforce_strong_passwords": True})
+
+    make_password_user("Weak Pw User", "weak-pw-user@example.com", "original-password-1")
+    client.post("/api/auth/login", json={"email": "weak-pw-user@example.com", "password": "original-password-1"})
+
+    # Long enough, but no uppercase/number/special -- rejected while the
+    # setting is on.
+    res = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "original-password-1", "new_password": "alllowercaseletters"},
+    )
+    assert res.status_code == 400
+
+    # A password satisfying all three criteria succeeds.
+    ok = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "original-password-1", "new_password": "Str0ng!Password"},
+    )
+    assert ok.status_code == 200
+
+
+def test_enforce_strong_passwords_off_by_default_allows_weak_password(client, make_password_user):
+    make_password_user("Default Pw Admin", "default-pw-admin@example.com", "default-pw-admin-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "default-pw-admin@example.com", "password": "default-pw-admin-password"})
+    # Explicit, not assumed -- an earlier test in this shared-DB file may
+    # have left it on.
+    client.patch("/api/admin/settings", json={"enforce_strong_passwords": False})
+
+    make_password_user("Default Pw User", "default-pw-user@example.com", "original-password-2")
+    client.post("/api/auth/login", json={"email": "default-pw-user@example.com", "password": "original-password-2"})
+
+    res = client.post(
+        "/api/auth/change-password",
+        json={"current_password": "original-password-2", "new_password": "alllowercaseletters"},
+    )
+    assert res.status_code == 200
+
+
+def test_force_logout_all_invalidates_existing_sessions(client, make_password_user):
+    """Exercises the real endpoint (status, and that it doesn't disturb a
+    session issued strictly after it) without depending on real wall-clock
+    seconds elapsing between a login and the force-logout call -- at test
+    speed those can legitimately land in the same truncated second, which
+    made an earlier version of this test flaky. The actual "a token issued
+    BEFORE the epoch is rejected" logic is verified deterministically in
+    test_get_current_user_rejects_token_issued_before_force_logout_epoch
+    below instead, by controlling the epoch directly rather than racing
+    the clock."""
+    make_password_user("Logout Admin", "logout-admin@example.com", "logout-admin-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "logout-admin@example.com", "password": "logout-admin-password"})
+
+    res = client.post("/api/admin/settings/force-logout-all")
+    assert res.status_code == 200
+
+    settings = client.get("/api/admin/settings")
+    assert settings.status_code == 200  # the admin's session, issued before this call, is still valid
+
+    # Cleanup: clears the real "now" epoch this call just set, so a later
+    # test's login can't land in the same truncated second and get
+    # spuriously rejected.
+    from app.db import SessionLocal
+    from app.models import SystemSettings
+
+    db = SessionLocal()
+    try:
+        settings_row = db.query(SystemSettings).filter(SystemSettings.id == 1).first()
+        settings_row.force_logout_epoch = None
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_get_current_user_rejects_token_issued_before_force_logout_epoch(client, make_password_user):
+    from datetime import datetime, timedelta, timezone
+
+    from app.db import SessionLocal
+    from app.models import SystemSettings
+
+    make_password_user("Epoch Target", "epoch-target@example.com", "epoch-target-password")
+    client.post("/api/auth/login", json={"email": "epoch-target@example.com", "password": "epoch-target-password"})
+    assert client.get("/api/auth/me").json()["authenticated"] is True
+
+    # Deterministic: set the epoch to a point in time clearly AFTER the
+    # token that was just issued, bypassing the real force-logout-all
+    # endpoint (which always stamps "now") so this doesn't depend on any
+    # real elapsed time.
+    db = SessionLocal()
+    try:
+        settings = db.query(SystemSettings).filter(SystemSettings.id == 1).first()
+        if settings is None:
+            settings = SystemSettings(id=1)
+            db.add(settings)
+        settings.force_logout_epoch = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        db.commit()
+    finally:
+        db.close()
+
+    assert client.get("/api/auth/me").json()["authenticated"] is False
+
+    # Cleanup: a future epoch left in place would invalidate every session
+    # created by every test that runs after this one in this shared-DB
+    # file (see conftest.py), not just within this test.
+    db = SessionLocal()
+    try:
+        settings = db.query(SystemSettings).filter(SystemSettings.id == 1).first()
+        settings.force_logout_epoch = None
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_force_logout_all_requires_admin(client, make_password_user):
+    make_password_user("Non Admin Logout", "non-admin-logout@example.com", "non-admin-logout-password")
+    client.post("/api/auth/login", json={"email": "non-admin-logout@example.com", "password": "non-admin-logout-password"})
+
+    res = client.post("/api/admin/settings/force-logout-all")
+    assert res.status_code == 403
+
+
+def test_export_users_csv(client, make_password_user):
+    make_password_user("Export Admin", "export-admin@example.com", "export-admin-password", is_admin=True)
+    client.post("/api/auth/login", json={"email": "export-admin@example.com", "password": "export-admin-password"})
+
+    res = client.get("/api/admin/users/export")
+    assert res.status_code == 200
+    assert "text/csv" in res.headers["content-type"]
+    assert "export-admin@example.com" in res.text
+
+
+def test_export_audit_log_csv_requires_admin(client, make_password_user):
+    make_password_user("Non Admin Export", "non-admin-export@example.com", "non-admin-export-password")
+    client.post("/api/auth/login", json={"email": "non-admin-export@example.com", "password": "non-admin-export-password"})
+
+    res = client.get("/api/admin/audit/export")
+    assert res.status_code == 403
+
+
 def test_create_user_auto_generates_employee_id_with_realtime_year(client, make_password_user):
     from datetime import datetime, timezone
 

@@ -95,12 +95,31 @@ class SystemSettingsOut(BaseModel):
     auto_generate_employee_id: bool
     employee_id_year_mode: Literal["realtime", "fixed"]
     employee_id_fixed_year: int | None = None
+    system_name: str
+    agency_name: str
+    session_timeout_minutes: int
+    enforce_strong_passwords: bool
 
 
 class SystemSettingsUpdateIn(BaseModel):
     auto_generate_employee_id: bool | None = None
     employee_id_year_mode: Literal["realtime", "fixed"] | None = None
     employee_id_fixed_year: int | None = None
+    system_name: str | None = None
+    agency_name: str | None = None
+    session_timeout_minutes: int | None = None
+    enforce_strong_passwords: bool | None = None
+
+
+class PublicSettingsOut(BaseModel):
+    """Unauthenticated subset of SystemSettings -- just the branding text,
+    which the login page needs before anyone has signed in. Deliberately
+    excludes everything else in SystemSettings (session timeout, password
+    policy, employee-id generation) -- those aren't meant for a visitor to
+    see at all, let alone before signing in."""
+
+    system_name: str
+    agency_name: str
 
 
 class AdminUpdateUserIn(BaseModel):
@@ -131,7 +150,7 @@ class AdminAuditChange(BaseModel):
 class AdminAuditLogEntryOut(BaseModel):
     id: int
     timestamp: str
-    action: Literal["create_user", "update_user", "delete_user", "reset_password"]
+    action: Literal["create_user", "update_user", "delete_user", "reset_password", "force_logout_all"]
     actor_user_id: int | None
     actor_name: str | None
     target_user_id: int | None
@@ -174,6 +193,17 @@ class ShareOut(BaseModel):
     name: str | None = None
     avatar_url: str | None = None
     pending: bool
+
+
+class ShareableUserOut(BaseModel):
+    """One entry in the Share modal's email-autocomplete list -- every
+    OTHER registered account, so an owner can only pick an email
+    create_or_update_share will actually accept."""
+
+    id: int
+    email: str
+    name: str
+    avatar_url: str | None = None
 
 
 class ShareOwnerOut(BaseModel):

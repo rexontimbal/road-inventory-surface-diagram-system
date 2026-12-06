@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app import config  # noqa: F401 -- loads backend/.env before the os.environ reads below
 from app.db import get_db
-from app.models import User
+from app.models import SystemSettings, User
 
 # PBKDF2-HMAC-SHA256, not bcrypt/passlib -- this project already avoided a
 # native-DLL dependency once (openpyxl over pandas, see README) because this
@@ -104,18 +104,32 @@ def verify_google_id_token(token: str) -> dict:
     return google_id_token.verify_oauth2_token(token, google_requests.Request(), audience=GOOGLE_CLIENT_ID)
 
 
-def create_session_token(user_id: int) -> str:
+def get_session_timeout_seconds(db: Session) -> int:
+    """Read-only lookup (never creates the settings row, unlike
+    routers/admin.py's _get_or_create_settings -- a login shouldn't have
+    the side effect of initializing admin settings) -- falls back to the
+    column default if the row doesn't exist yet."""
+    settings = db.query(SystemSettings).filter(SystemSettings.id == 1).first()
+    minutes = settings.session_timeout_minutes if settings else 120
+    return minutes * 60
+
+
+def create_session_token(user_id: int, ttl_seconds: int = SESSION_TTL_SECONDS) -> str:
     now = int(time.time())
-    payload = {"sub": str(user_id), "iat": now, "exp": now + SESSION_TTL_SECONDS}
+    payload = {"sub": str(user_id), "iat": now, "exp": now + ttl_seconds}
     return jwt.encode(payload, _SESSION_SECRET, algorithm=JWT_ALGORITHM)
 
 
-def decode_session_token(token: str) -> int | None:
-    """Returns the user id encoded in a valid, unexpired session token, or
-    None if it's missing, malformed, expired, or forged (wrong signature)."""
+def decode_session_token(token: str) -> tuple[int, int] | None:
+    """Returns (user_id, issued_at) for a valid, unexpired, unforged
+    session token, or None if it's missing, malformed, expired, or forged.
+    issued_at is returned (not just user_id) so get_current_user can also
+    reject a token issued before an admin's "force logout all users"
+    action, even though the token's own signature/expiry are still
+    otherwise valid on their own."""
     try:
         payload = jwt.decode(token, _SESSION_SECRET, algorithms=[JWT_ALGORITHM])
-        return int(payload["sub"])
+        return int(payload["sub"]), int(payload["iat"])
     except (jwt.PyJWTError, KeyError, ValueError, TypeError):
         return None
 
@@ -136,9 +150,23 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
     token = request.cookies.get(SESSION_COOKIE_NAME)
     if not token:
         return None
-    user_id = decode_session_token(token)
-    if user_id is None:
+    decoded = decode_session_token(token)
+    if decoded is None:
         return None
+    user_id, issued_at = decoded
+
+    settings = db.query(SystemSettings).filter(SystemSettings.id == 1).first()
+    if settings and settings.force_logout_epoch:
+        from datetime import datetime  # local import -- only needed on this rare path
+
+        # int(...), matching `issued_at`'s own whole-second truncation
+        # (iat = int(time.time())) -- comparing a truncated int against a
+        # sub-second-precision float would incorrectly invalidate a token
+        # issued in the SAME second as the epoch but after it.
+        epoch_ts = int(datetime.fromisoformat(settings.force_logout_epoch).timestamp())
+        if issued_at < epoch_ts:
+            return None
+
     return db.query(User).filter(User.id == user_id).first()
 
 

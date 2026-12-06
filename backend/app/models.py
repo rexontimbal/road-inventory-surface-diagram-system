@@ -283,6 +283,30 @@ class SystemSettings(Base):
     # "fixed" -> always use employee_id_fixed_year.
     employee_id_year_mode = Column(String, nullable=False, default="realtime")
     employee_id_fixed_year = Column(Integer, nullable=True)
+    # Branding shown on the login page, header, and admin sidebar -- exposed
+    # pre-auth via GET /api/settings/public (unlike the rest of this table,
+    # which is admin-only), since the login page needs it before anyone has
+    # signed in.
+    system_name = Column(String, nullable=False, default="Road Inventory & Surface Diagram System")
+    agency_name = Column(String, nullable=False, default="Road Inventory Management")
+    # Minutes until a new session cookie/JWT expires -- read by
+    # routers/auth.py's login endpoints when ISSUING a token; changing this
+    # only affects sessions created AFTER the change, never retroactively
+    # shortens one already issued (its `exp` is already baked into the JWT).
+    session_timeout_minutes = Column(Integer, nullable=False, default=120)
+    # When on, POST /api/auth/change-password additionally requires an
+    # uppercase letter, a number, and a special character (the same
+    # criteria the frontend's checklist already shows as "recommended" --
+    # this just makes them mandatory). Admin-created/reset accounts are
+    # unaffected: their temp password is always system-generated and
+    # already satisfies all of this regardless of the setting.
+    enforce_strong_passwords = Column(Boolean, nullable=False, default=False)
+    # ISO timestamp set by POST /api/admin/settings/force-logout-all.
+    # get_current_user treats any token whose `iat` predates this as
+    # invalid -- the only way to invalidate every outstanding session at
+    # once without a per-session revocation list, since sessions are
+    # otherwise stateless signed JWTs.
+    force_logout_epoch = Column(String, nullable=True)
 
 
 class WorkspaceShare(Base):

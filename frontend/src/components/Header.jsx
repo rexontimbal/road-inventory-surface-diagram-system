@@ -63,6 +63,7 @@ export default function Header({
   summary,
   onOpenNetworkBreakdown,
   authUser,
+  systemName = 'Road Inventory & Surface Diagram System',
   onSignOut,
   signingOut = false,
   onOpenHistory,
@@ -128,7 +129,7 @@ export default function Header({
             <img src="/favicon.svg" alt="" width="24" height="24" className="app-logo" />
           </div>
           <div className="app-header-title-col">
-            <h1>Road Inventory &amp; Surface Diagram System</h1>
+            <h1>{systemName}</h1>
             <p>Excel-Based Road Inventory Management</p>
           </div>
         </div>
@@ -216,7 +217,18 @@ export default function Header({
               {isOwnWorkspace && shareCount > 0 && <span className="header-share-dot" aria-hidden="true" />}
             </button>
           {authUser.is_admin && (
-            <button type="button" className="header-admin-dashboard-btn" onClick={onOpenAdminDashboard}>
+            <button
+              type="button"
+              className="header-admin-dashboard-btn"
+              onClick={onOpenAdminDashboard}
+              title="Switch to Admin Dashboard"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.7" />
+                <rect x="14" y="3" width="7" height="5" rx="1.5" stroke="currentColor" strokeWidth="1.7" />
+                <rect x="14" y="12" width="7" height="9" rx="1.5" stroke="currentColor" strokeWidth="1.7" />
+                <rect x="3" y="16" width="7" height="5" rx="1.5" stroke="currentColor" strokeWidth="1.7" />
+              </svg>
               Admin Dashboard
             </button>
           )}
