@@ -92,11 +92,16 @@ export default function LoginPage({
     <div className="login-page">
       <div className="login-card">
         <div className="login-page-hero">
-          {logoUrl && <img src={logoUrl} alt="" className="login-page-logo-badge" />}
-          <div className="login-page-hero-text">
-            <h1 className="login-page-title">{systemName}</h1>
-            <p className="login-page-subtitle">{agencyName}</p>
+          <div className="login-page-hero-content">
+            <img src={logoUrl || '/logo.svg'} alt="" className="login-page-logo-badge" />
+            <div className="login-page-hero-text">
+              <h1 className="login-page-title">{systemName}</h1>
+              <p className="login-page-subtitle">{agencyName}</p>
+            </div>
           </div>
+          <svg className="login-page-hero-wave" viewBox="0 0 400 32" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0,16 C100,32 300,0 400,16 L400,32 L0,32 Z" fill="#0f172a" />
+          </svg>
         </div>
 
         <div className="login-page-divider" aria-hidden="true" />

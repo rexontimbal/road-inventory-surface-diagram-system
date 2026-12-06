@@ -622,7 +622,7 @@
   height: 200px;
   margin: -36px -32px 20px;
   border-radius: 20px 20px 0 0;
-  background-image: linear-gradient(to bottom, rgba(15, 23, 42, 0.25) 0%, rgba(15, 23, 42, 0.55) 55%, #0f172a 92%),
+  background-image: linear-gradient(to bottom, rgba(15, 23, 42, 0.4) 0%, #0f172a 100%),
     url('https://images.unsplash.com/photo-1720200260156-8936eb8d9fc4?fm=jpg&q=70&w=1200&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=NHwxMjA3fDA%3D');
   background-size: cover;
   background-position: center;
@@ -630,39 +630,58 @@
   align-items: flex-end;
   overflow: hidden;
 }
-.login-page-logo-badge {
-  position: absolute;
-  top: 14px;
-  left: 20px;
-  z-index: 1;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  object-fit: cover;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2), 0 4px 10px rgba(15, 23, 42, 0.45);
-}
-.login-page-hero-text {
+/* Logo side-by-side with the title/subtitle, anchored to the bottom of the
+   hero photo -- the wave SVG below sits just under this row, cutting the
+   photo away from the solid card body underneath. */
+.login-page-hero-content {
   position: relative;
   z-index: 1;
   width: 100%;
-  padding: 0 32px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 32px 28px;
+}
+.login-page-logo-badge {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25), 0 0 20px rgba(59, 130, 246, 0.5),
+    0 6px 14px rgba(15, 23, 42, 0.55);
+}
+.login-page-hero-text {
+  min-width: 0;
 }
 .login-page-title {
   margin: 0;
-  font-size: 19px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 800;
   letter-spacing: -0.01em;
   color: #fff;
-  line-height: 1.3;
+  line-height: 1.25;
 }
 .login-page-subtitle {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: #94a3b8;
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+/* Curved divider between the hero photo and the dark form area below --
+   fill matches the hero gradient's own end color (#0f172a), so it reads as
+   a seamless cut rather than a hard straight edge. */
+.login-page-hero-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  width: 100%;
+  height: 28px;
+  display: block;
 }
 .login-page-divider {
   height: 1px;
-  margin: 20px 0 18px;
+  margin: 24px 0 18px;
   background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.35), transparent);
 }
 .login-page-message {
