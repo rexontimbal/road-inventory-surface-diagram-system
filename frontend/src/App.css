@@ -1128,6 +1128,20 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
+/* Base "sm" sizing -- .custom-select-trigger itself sets no padding/height/
+   font-size at all, so without this, a size="sm" select used outside the
+   sidebar/filter-bar contexts (which each define their OWN scoped
+   .custom-select-sm override below) silently falls back to an unsized
+   button: just border+background, width/height purely from content. That's
+   the same defect already fixed once for .inline-edit-select -- this is the
+   general-purpose version so every other caller doesn't have to invent its
+   own copy. */
+.custom-select-sm {
+  height: 32px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
 .custom-select-trigger.custom-select-disabled {
   background: #e2e8f0;
   border-color: #e2e8f0;
@@ -1227,6 +1241,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .custom-select-option-active {
   background: #eff6ff;

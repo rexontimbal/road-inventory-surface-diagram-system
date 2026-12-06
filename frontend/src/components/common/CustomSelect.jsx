@@ -31,6 +31,16 @@ export default function CustomSelect({
   // information-dense option text (e.g. a district name + stats) can ask
   // for more room without every other CustomSelect in the app getting wider.
   panelWidth = 280,
+  // Right-anchors the panel to the trigger's right edge instead of its left
+  // -- the panel's actual on-screen width isn't known until after paint
+  // when it's left to shrink-wrap to content, so there's no reliable way
+  // to flush it against the trigger's right edge without forcing a known
+  // width up front. Width is `max(trigger width, minPanelWidth)`, so it
+  // never ends up narrower than the trigger itself, nor narrower than
+  // minPanelWidth for callers whose options need more room than that.
+  // Opt-in (not the default) because most callers are left-anchored fine.
+  matchTriggerWidth = false,
+  minPanelWidth = 0,
 }) {
   const instanceId = useId()
   const [open, setOpen] = useState(false)
@@ -127,28 +137,71 @@ export default function CustomSelect({
   // not enough room below the viewport, then fade it in.
   useLayoutEffect(() => {
     if (!open || !triggerRef.current) return
-    const rect = triggerRef.current.getBoundingClientRect()
-    const estimatedHeight = (searchable ? 44 : 0) + 260 + 16
-    const spaceBelow = window.innerHeight - rect.bottom
-    const flip = spaceBelow < estimatedHeight && rect.top > estimatedHeight
-    // Never lets the panel request more than the viewport can actually give
-    // it (minus the same 8px edge margin `left` is clamped to below) --
-    // panelWidth is a ceiling, not a guarantee, so a narrow phone screen
-    // still gets a fully on-screen panel instead of one clipped at the edge.
-    const maxWidth = Math.min(panelWidth, window.innerWidth - 16)
-    const left = Math.min(rect.left, window.innerWidth - maxWidth - 8)
-    setPlacement({
-      left: Math.max(8, left),
-      top: flip ? null : rect.bottom + 4,
-      bottom: flip ? window.innerHeight - rect.top + 4 : null,
-      minWidth: rect.width,
-      maxWidth,
-    })
+
+    function computePlacement() {
+      const rect = triggerRef.current.getBoundingClientRect()
+      // documentElement.clientWidth/Height (the layout viewport, which is
+      // also what getBoundingClientRect's coordinates are relative to)
+      // rather than window.innerWidth/innerHeight -- the latter INCLUDES
+      // the scrollbar gutter when one is present, which overstates usable
+      // width/height and was pushing the clamped position (and panel edge)
+      // past where content actually ends.
+      const viewportWidth = document.documentElement.clientWidth
+      const viewportHeight = document.documentElement.clientHeight
+      const estimatedHeight = (searchable ? 44 : 0) + 260 + 16
+      const spaceBelow = viewportHeight - rect.bottom
+      const flip = spaceBelow < estimatedHeight && rect.top > estimatedHeight
+      if (matchTriggerWidth) {
+        // At least as wide as the trigger (and at least minPanelWidth, for
+        // option text longer than whichever label the trigger happens to
+        // be showing right now) -- then right-anchored, so growing past
+        // the trigger's own width extends the panel LEFTWARD, keeping its
+        // right edge flush with the trigger's right edge either way.
+        const width = Math.min(Math.max(rect.width, minPanelWidth), viewportWidth - 16)
+        const left = Math.max(8, Math.min(rect.right - width, viewportWidth - width - 8))
+        setPlacement({
+          left,
+          top: flip ? null : rect.bottom + 4,
+          bottom: flip ? viewportHeight - rect.top + 4 : null,
+          width,
+        })
+        return
+      }
+
+      // Never lets the panel request more than the viewport can actually
+      // give it (minus the same 8px edge margin `left` is clamped to
+      // below) -- panelWidth is a ceiling, not a guarantee, so a narrow
+      // phone screen still gets a fully on-screen panel instead of one
+      // clipped at the edge.
+      const maxWidth = Math.min(panelWidth, viewportWidth - 16)
+      const left = Math.min(rect.left, viewportWidth - maxWidth - 8)
+      setPlacement({
+        left: Math.max(8, left),
+        top: flip ? null : rect.bottom + 4,
+        bottom: flip ? viewportHeight - rect.top + 4 : null,
+        minWidth: rect.width,
+        maxWidth,
+      })
+    }
+
+    computePlacement()
+    // A second pass one frame later -- catches cases where the trigger's
+    // own layout was still settling (e.g. a web font swap, or a flex
+    // column resizing) at the moment this effect first ran, which would
+    // otherwise leave the panel anchored to a stale rect.
+    const raf = requestAnimationFrame(computePlacement)
+    window.addEventListener('resize', computePlacement)
+
     setReady(true)
     if (searchable) {
       searchInputRef.current?.focus()
     } else {
       panelRef.current?.focus()
+    }
+
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('resize', computePlacement)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -254,6 +307,7 @@ export default function CustomSelect({
               bottom: placement?.bottom ?? undefined,
               minWidth: placement?.minWidth,
               maxWidth: placement?.maxWidth,
+              width: placement?.width,
             }}
             onKeyDown={handlePanelKeyDown}
           >

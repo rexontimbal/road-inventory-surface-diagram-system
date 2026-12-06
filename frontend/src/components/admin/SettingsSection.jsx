@@ -421,6 +421,8 @@ export default function SettingsSection({ settings, loading, onUpdate }) {
             </div>
             <CustomSelect
               size="sm"
+              matchTriggerWidth
+              minPanelWidth={150}
               value={settings.session_timeout_minutes}
               onChange={(v) => patch({ session_timeout_minutes: Number(v) })}
               options={SESSION_TIMEOUT_OPTIONS}
