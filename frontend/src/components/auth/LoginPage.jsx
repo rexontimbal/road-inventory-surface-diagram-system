@@ -42,6 +42,7 @@ export default function LoginPage({
   onPasswordLogin,
   systemName = 'Road Inventory & Surface Diagram System',
   agencyName = 'Road Inventory Management',
+  logoUrl = null,
 }) {
   const [verifying, setVerifying] = useState(false)
   const [error, setError] = useState(null)
@@ -91,6 +92,7 @@ export default function LoginPage({
     <div className="login-page">
       <div className="login-card">
         <div className="login-page-hero">
+          {logoUrl && <img src={logoUrl} alt="" className="login-page-logo-badge" />}
           <div className="login-page-hero-text">
             <h1 className="login-page-title">{systemName}</h1>
             <p className="login-page-subtitle">{agencyName}</p>

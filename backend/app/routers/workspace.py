@@ -258,15 +258,18 @@ def list_shares(db: Session = Depends(get_db), scope: Scope = Depends(get_scope)
 
 @router.get("/shareable-users", response_model=list[ShareableUserOut])
 def list_shareable_users(request: Request, db: Session = Depends(get_db)):
-    """Every OTHER registered account -- backs the Share modal's email
-    autocomplete so an owner can only pick an account that actually
-    exists, instead of typing an email create_or_update_share would reject
-    anyway. Just signed-in, not owner-gated: every signed-in user already
-    has their own workspace to share, so this is the same list any of
-    them would see from their own Share modal -- not a new exposure of
-    account data to anyone who couldn't already see it this way."""
+    """Every OTHER registered, ACTIVE account -- backs the Share modal's
+    email autocomplete so an owner can only pick an account that actually
+    exists and can actually sign in, instead of typing an email
+    create_or_update_share would reject anyway (it independently re-checks
+    is_active too, see below -- this filter is what keeps a deactivated
+    account from ever reaching that check via the dropdown in the first
+    place). Just signed-in, not owner-gated: every signed-in user already
+    has their own workspace to share, so this is the same list any of them
+    would see from their own Share modal -- not a new exposure of account
+    data to anyone who couldn't already see it this way."""
     user = _require_signed_in_user(request, db)
-    rows = db.query(User).filter(User.id != user.id).order_by(User.name).all()
+    rows = db.query(User).filter(User.id != user.id, User.is_active.is_(True)).order_by(User.name).all()
     return [ShareableUserOut(id=u.id, email=u.email, name=u.name, avatar_url=u.avatar_url) for u in rows]
 
 
@@ -293,6 +296,8 @@ def create_or_update_share(body: ShareIn, db: Session = Depends(get_db), scope: 
             status_code=400,
             detail="This email is not registered in the system. Please ask your Administrator to create an account for them first.",
         )
+    if not matched_user.is_active:
+        raise HTTPException(status_code=400, detail="This account has been deactivated and can't be shared with.")
 
     existing = (
         db.query(WorkspaceShare)

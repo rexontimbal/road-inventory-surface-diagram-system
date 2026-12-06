@@ -1,11 +1,13 @@
+import base64
 import csv
 import io
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
+from PIL import Image
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -27,6 +29,7 @@ from app.schemas import (
     AdminUserOut,
     SystemSettingsOut,
     SystemSettingsUpdateIn,
+    UserStatusIn,
 )
 from app.scope import normalize_email
 from app.upload_log import entry_to_out
@@ -42,6 +45,7 @@ def _user_out(user: User) -> AdminUserOut:
         name=user.name,
         email=user.email,
         is_admin=user.is_admin,
+        is_active=user.is_active,
         has_password=bool(user.password_hash),
         has_google=bool(user.google_id),
         must_change_password=user.must_change_password,
@@ -64,7 +68,11 @@ def _compose_name(first_name: str, middle_name: str | None, last_name: str) -> s
 
 
 def _admin_count(db: Session) -> int:
-    return db.query(User).filter(User.is_admin.is_(True)).count()
+    """Only ACTIVE admins count toward "at least one must remain" -- a
+    deactivated admin can't sign in to do anything anyway, so it would be
+    wrong to let it hold a demote/delete/deactivate guard open as if it
+    were still a usable admin account."""
+    return db.query(User).filter(User.is_admin.is_(True), User.is_active.is_(True)).count()
 
 
 def _get_or_create_settings(db: Session) -> SystemSettings:
@@ -90,6 +98,7 @@ def _settings_out(settings: SystemSettings) -> SystemSettingsOut:
         agency_name=settings.agency_name,
         session_timeout_minutes=settings.session_timeout_minutes,
         enforce_strong_passwords=settings.enforce_strong_passwords,
+        logo_url=settings.logo_url,
     )
 
 
@@ -355,6 +364,67 @@ def update_settings(
     return _settings_out(settings)
 
 
+LOGO_MAX_BYTES = 2 * 1024 * 1024  # 2MB
+LOGO_OUTPUT_SIZE = 512  # square, matches the app's existing rounded-square logo chip
+LOGO_ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "svg"}
+
+
+@router.post("/settings/logo", response_model=SystemSettingsOut)
+async def upload_logo(
+    file: UploadFile = File(...), db: Session = Depends(get_db), admin: User = Depends(require_admin)
+):
+    """Stores the logo as a base64 data URI directly in SystemSettings.logo_url
+    -- see the column's comment in models.py for why (Render's filesystem is
+    ephemeral, so a `public/uploads` file wouldn't survive the next deploy).
+    Raster images (png/jpg) are center-cropped to a square and resized to
+    LOGO_OUTPUT_SIZE so they fit the app's existing rounded-square logo chip
+    without distortion; SVGs are vector and stored as-is."""
+    extension = (file.filename or "").rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ""
+    if extension not in LOGO_ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Logo must be a PNG, JPG, or SVG file")
+
+    raw = await file.read()
+    if len(raw) > LOGO_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="Logo must be 2MB or smaller")
+
+    if extension == "svg":
+        if b"<svg" not in raw.lower():
+            raise HTTPException(status_code=400, detail="That doesn't look like a valid SVG file")
+        data_url = f"data:image/svg+xml;base64,{base64.b64encode(raw).decode('ascii')}"
+    else:
+        try:
+            image = Image.open(io.BytesIO(raw))
+            image.load()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Could not read that image file")
+        image = image.convert("RGBA")
+        width, height = image.size
+        side = min(width, height)
+        left = (width - side) // 2
+        top = (height - side) // 2
+        image = image.crop((left, top, left + side, top + side)).resize(
+            (LOGO_OUTPUT_SIZE, LOGO_OUTPUT_SIZE), Image.LANCZOS
+        )
+        buf = io.BytesIO()
+        image.save(buf, format="PNG")
+        data_url = f"data:image/png;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
+
+    settings = _get_or_create_settings(db)
+    settings.logo_url = data_url
+    db.commit()
+    db.refresh(settings)
+    return _settings_out(settings)
+
+
+@router.delete("/settings/logo", response_model=SystemSettingsOut)
+def remove_logo(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    settings = _get_or_create_settings(db)
+    settings.logo_url = None
+    db.commit()
+    db.refresh(settings)
+    return _settings_out(settings)
+
+
 @router.post("/settings/force-logout-all")
 def force_logout_all(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     """Invalidates every outstanding session at once -- including the
@@ -549,6 +619,37 @@ def reset_password(user_id: int, db: Session = Depends(get_db), admin: User = De
 
     email_sent = send_password_reset_email(user.email, user.name, temp_password)
     return AdminResetPasswordOut(temp_password=temp_password, email_sent=email_sent, email_configured=EMAIL_CONFIGURED)
+
+
+@router.patch("/users/{user_id}/status", response_model=AdminUserOut)
+def update_user_status(
+    user_id: int, body: UserStatusIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+):
+    """Deactivating blocks sign-in immediately -- both at the login
+    endpoints (routers/auth.py) and for any session already open (see
+    app/auth.py's get_current_user, which re-checks is_active on every
+    request, not just at login time)."""
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="Account not found")
+    if user.id == admin.id:
+        raise HTTPException(status_code=400, detail="You can't deactivate your own account")
+    if not body.is_active and user.is_admin and _admin_count(db) <= 1:
+        raise HTTPException(status_code=400, detail="Can't deactivate the last remaining admin")
+
+    if body.is_active != user.is_active:
+        _write_audit(
+            db,
+            admin,
+            "update_user",
+            user,
+            user.email,
+            [{"field": "is_active", "old": str(user.is_active), "new": str(body.is_active)}],
+        )
+        user.is_active = body.is_active
+    db.commit()
+    db.refresh(user)
+    return _user_out(user)
 
 
 @router.delete("/users/{user_id}")

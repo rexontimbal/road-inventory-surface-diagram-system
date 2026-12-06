@@ -167,7 +167,13 @@ def get_current_user(request: Request, db: Session = Depends(get_db)):
         if issued_at < epoch_ts:
             return None
 
-    return db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter(User.id == user_id).first()
+    # A deactivated account's existing session dies immediately, not just
+    # its NEXT sign-in attempt -- without this, the login-time checks in
+    # routers/auth.py would only block someone who isn't logged in yet.
+    if user is not None and not user.is_active:
+        return None
+    return user
 
 
 def require_password_changed(user: User) -> None:

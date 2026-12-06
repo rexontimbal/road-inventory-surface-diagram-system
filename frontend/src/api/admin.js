@@ -96,6 +96,18 @@ export async function resetPassword(userId) {
   return handleResponse(res)
 }
 
+// Deactivating blocks sign-in immediately, including any already-open
+// session -- see backend/app/auth.py's get_current_user.
+export async function updateUserStatus(userId, isActive) {
+  const res = await fetch(`${BASE}/users/${userId}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ is_active: isActive }),
+  })
+  return handleResponse(res)
+}
+
 export async function deleteUser(userId) {
   const res = await fetch(`${BASE}/users/${userId}`, { method: 'DELETE', credentials: 'include' })
   return handleResponse(res)
@@ -167,4 +179,20 @@ export function exportUsersCsv() {
 
 export function exportAuditLogCsv() {
   return downloadFile('/audit/export', 'audit_log.csv')
+}
+
+// multipart/form-data -- no Content-Type header set manually, the browser
+// fills in the multipart boundary itself. Backend resizes/center-crops
+// raster images and stores the result as a base64 data URI (see
+// backend/app/routers/admin.py's upload_logo for why, not a saved file).
+export async function uploadLogo(file) {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await fetch(`${BASE}/settings/logo`, { method: 'POST', credentials: 'include', body: form })
+  return handleResponse(res)
+}
+
+export async function removeLogo() {
+  const res = await fetch(`${BASE}/settings/logo`, { method: 'DELETE', credentials: 'include' })
+  return handleResponse(res)
 }

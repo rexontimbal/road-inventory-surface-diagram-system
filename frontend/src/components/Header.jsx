@@ -64,6 +64,7 @@ export default function Header({
   onOpenNetworkBreakdown,
   authUser,
   systemName = 'Road Inventory & Surface Diagram System',
+  logoUrl = null,
   onSignOut,
   signingOut = false,
   onOpenHistory,
@@ -125,8 +126,8 @@ export default function Header({
     <header className={`app-header no-print${shrunk ? ' app-header-shrunk' : ''}`}>
       <div className="app-header-inner">
         <div className="app-header-brand">
-          <div className="app-logo-wrap">
-            <img src="/favicon.svg" alt="" width="24" height="24" className="app-logo" />
+          <div className={`app-logo-wrap${logoUrl ? ' app-logo-wrap-filled' : ''}`}>
+            <img src={logoUrl || '/logo.svg'} alt="" className="app-logo" />
           </div>
           <div className="app-header-title-col">
             <h1>{systemName}</h1>

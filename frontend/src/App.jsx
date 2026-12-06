@@ -26,6 +26,7 @@ import { readUploadMeta, writeUploadMeta } from './utils/uploadMeta'
 import { fetchMe, fetchPublicSettings, signInWithGoogle, signInWithPassword, signOut } from './api/auth'
 import { fetchWorkspaceContext, switchWorkspace, fetchNotifications, markNotificationsSeen, fetchShares } from './api/workspace'
 import { readActiveWorkspaceOwnerId, writeActiveWorkspaceOwnerId } from './utils/activeWorkspace'
+import { applyFavicon } from './utils/favicon'
 import { showToast } from './components/common/DialogProvider'
 import './App.css'
 
@@ -105,6 +106,7 @@ export default function App() {
   const [branding, setBranding] = useState({
     system_name: 'Road Inventory & Surface Diagram System',
     agency_name: 'Road Inventory Management',
+    logo_url: null,
   })
 
   useEffect(() => {
@@ -120,6 +122,10 @@ export default function App() {
   useEffect(() => {
     document.title = branding.system_name
   }, [branding.system_name])
+
+  useEffect(() => {
+    applyFavicon(branding.logo_url)
+  }, [branding.logo_url])
   // Mirrors authUser.id, updated in the SAME call as setAuthUser (not a
   // separate effect) -- the active-workspace localStorage key is scoped by
   // this id (see utils/activeWorkspace.js), and reading it correctly
@@ -833,6 +839,7 @@ export default function App() {
         onPasswordLogin={handlePasswordLogin}
         systemName={branding.system_name}
         agencyName={branding.agency_name}
+        logoUrl={branding.logo_url}
       />
     )
   }
@@ -866,6 +873,7 @@ export default function App() {
         onOpenNetworkBreakdown={() => setNetworkBreakdownOpen(true)}
         authUser={authUser}
         systemName={branding.system_name}
+        logoUrl={branding.logo_url}
         onSignOut={handleSignOut}
         signingOut={signingOut}
         onOpenHistory={handleOpenHistoryFromHeader}

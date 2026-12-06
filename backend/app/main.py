@@ -15,6 +15,7 @@ from app.db import IS_SQLITE, Base, SessionLocal, engine, ensure_schema, get_db
 from app.email_utils import EMAIL_CONFIGURED
 from app.models import SystemSettings, User
 from app.routers import admin, auth, backup, roads, workspace
+from app.schemas import PublicSettingsOut
 
 Base.metadata.create_all(bind=engine)
 ensure_schema()
@@ -119,12 +120,13 @@ def health():
     }
 
 
-@app.get("/api/settings/public")
+@app.get("/api/settings/public", response_model=PublicSettingsOut)
 def public_settings(db: Session = Depends(get_db)):
-    """Unauthenticated -- the login page needs the system/agency name
-    BEFORE anyone has signed in, so it can't go through the admin-gated
-    /api/admin/settings. Returns the column defaults if no settings row
-    exists yet (a fresh deploy where no admin has ever opened Settings)."""
+    """Unauthenticated -- the login page needs the system/agency name and
+    logo BEFORE anyone has signed in, so it can't go through the
+    admin-gated /api/admin/settings. Returns the column defaults if no
+    settings row exists yet (a fresh deploy where no admin has ever opened
+    Settings)."""
     settings = db.query(SystemSettings).filter(SystemSettings.id == 1).first()
     if settings is None:
         # Matches SystemSettings.system_name/agency_name's own column
@@ -134,8 +136,13 @@ def public_settings(db: Session = Depends(get_db)):
         return {
             "system_name": "Road Inventory & Surface Diagram System",
             "agency_name": "Road Inventory Management",
+            "logo_url": None,
         }
-    return {"system_name": settings.system_name, "agency_name": settings.agency_name}
+    return {
+        "system_name": settings.system_name,
+        "agency_name": settings.agency_name,
+        "logo_url": settings.logo_url,
+    }
 
 
 # Serve the built React app (frontend/dist) when present, so the whole

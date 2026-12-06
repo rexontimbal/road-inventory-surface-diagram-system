@@ -52,6 +52,7 @@ class AdminUserOut(BaseModel):
     name: str
     email: str
     is_admin: bool
+    is_active: bool
     has_password: bool
     has_google: bool
     must_change_password: bool
@@ -62,6 +63,10 @@ class AdminUserOut(BaseModel):
     department: str | None = None
     created_at: str
     last_login_at: str
+
+
+class UserStatusIn(BaseModel):
+    is_active: bool
 
 
 class AdminCreateUserOut(AdminUserOut):
@@ -99,6 +104,7 @@ class SystemSettingsOut(BaseModel):
     agency_name: str
     session_timeout_minutes: int
     enforce_strong_passwords: bool
+    logo_url: str | None = None
 
 
 class SystemSettingsUpdateIn(BaseModel):
@@ -112,14 +118,15 @@ class SystemSettingsUpdateIn(BaseModel):
 
 
 class PublicSettingsOut(BaseModel):
-    """Unauthenticated subset of SystemSettings -- just the branding text,
-    which the login page needs before anyone has signed in. Deliberately
-    excludes everything else in SystemSettings (session timeout, password
-    policy, employee-id generation) -- those aren't meant for a visitor to
-    see at all, let alone before signing in."""
+    """Unauthenticated subset of SystemSettings -- just the branding text
+    and logo, which the login page needs before anyone has signed in.
+    Deliberately excludes everything else in SystemSettings (session
+    timeout, password policy, employee-id generation) -- those aren't
+    meant for a visitor to see at all, let alone before signing in."""
 
     system_name: str
     agency_name: str
+    logo_url: str | None = None
 
 
 class AdminUpdateUserIn(BaseModel):

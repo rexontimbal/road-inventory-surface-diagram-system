@@ -2,6 +2,7 @@ fastapi
 uvicorn[standard]
 sqlalchemy
 openpyxl
+Pillow
 python-multipart
 python-dotenv
 psycopg[binary]

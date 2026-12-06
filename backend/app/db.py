@@ -367,6 +367,8 @@ def _ensure_schema_postgres():
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN last_name TEXT")
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN employee_id TEXT UNIQUE")
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN department TEXT")
+        if "is_active" not in user_cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE")
         conn.exec_driver_sql("ALTER TABLE users ALTER COLUMN google_id DROP NOT NULL")
 
         # system_settings existed (auto-generate-employee-id columns only)
@@ -388,6 +390,8 @@ def _ensure_schema_postgres():
                 "ALTER TABLE system_settings ADD COLUMN enforce_strong_passwords BOOLEAN NOT NULL DEFAULT FALSE"
             )
             conn.exec_driver_sql("ALTER TABLE system_settings ADD COLUMN force_logout_epoch TEXT")
+        if "logo_url" not in settings_cols:
+            conn.exec_driver_sql("ALTER TABLE system_settings ADD COLUMN logo_url TEXT")
 
         conn.commit()
 
@@ -566,6 +570,8 @@ def ensure_schema():
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN employee_id TEXT")
             conn.exec_driver_sql("ALTER TABLE users ADD COLUMN department TEXT")
             conn.exec_driver_sql("CREATE UNIQUE INDEX idx_users_employee_id ON users(employee_id)")
+        if "is_active" not in user_cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1")
 
         # Same reasoning as the Postgres branch above -- system_settings
         # existed (auto-generate-employee-id columns only) before these.
@@ -583,6 +589,8 @@ def ensure_schema():
                 "ALTER TABLE system_settings ADD COLUMN enforce_strong_passwords BOOLEAN NOT NULL DEFAULT 0"
             )
             conn.exec_driver_sql("ALTER TABLE system_settings ADD COLUMN force_logout_epoch TEXT")
+        if "logo_url" not in settings_cols:
+            conn.exec_driver_sql("ALTER TABLE system_settings ADD COLUMN logo_url TEXT")
 
         # Commits (and so closes out) the schema-migration transaction above
         # before the legacy-data migration runs -- it needs to toggle

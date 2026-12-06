@@ -109,6 +109,12 @@ def auth_google(body: GoogleAuthIn, request: Request, response: Response, db: Se
         # password would otherwise have been sent to -- no longer any
         # reason to force the change-password screen for it.
         user.must_change_password = False
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=401, detail="Your account has been deactivated. Please contact the Administrator."
+        )
+
     db.commit()
     db.refresh(user)
     _activate_pending_invites(db, user)
@@ -141,6 +147,10 @@ def auth_login(body: LoginIn, request: Request, response: Response, db: Session 
     user = db.query(User).filter(User.email == normalize_email(body.email)).first()
     if user is None or not user.password_hash or not verify_password(body.password, user.password_hash):
         raise generic_error
+    if not user.is_active:
+        raise HTTPException(
+            status_code=401, detail="Your account has been deactivated. Please contact the Administrator."
+        )
 
     user.last_login_at = datetime.now(timezone.utc).isoformat()
     db.commit()

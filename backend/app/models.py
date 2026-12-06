@@ -239,6 +239,12 @@ class User(Base):
     # allowed under a UNIQUE constraint by both SQLite and Postgres, same
     # as google_id above.
     employee_id = Column(String, nullable=True, unique=True)
+    # Admin-controlled kill switch -- checked at both login (routers/
+    # auth.py's auth_login/auth_google) and on every subsequent request
+    # (app/auth.py's get_current_user), so deactivating someone ends an
+    # already-open session immediately rather than only blocking their
+    # NEXT sign-in attempt.
+    is_active = Column(Boolean, nullable=False, default=True)
     department = Column(String, nullable=True)
 
 
@@ -307,6 +313,16 @@ class SystemSettings(Base):
     # once without a per-session revocation list, since sessions are
     # otherwise stateless signed JWTs.
     force_logout_epoch = Column(String, nullable=True)
+    # Admin-uploaded custom logo, stored as a `data:image/...;base64,...`
+    # URI directly in this column rather than as a file under
+    # backend/public/uploads -- Render's free-tier (and even paid,
+    # disk-less) web services have an EPHEMERAL filesystem, so anything
+    # written to local disk disappears on the next deploy/restart. This
+    # app already keeps everything else in Postgres/Neon, so storing the
+    # (small, resized-to-512x512) logo as base64 here means it survives
+    # redeploys with no extra infrastructure. See routers/admin.py's
+    # upload_logo for the resize/encode step.
+    logo_url = Column(Text, nullable=True)
 
 
 class WorkspaceShare(Base):

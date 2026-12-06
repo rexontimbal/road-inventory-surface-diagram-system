@@ -10,6 +10,7 @@ import {
   fetchUsers,
   resetPassword,
   updateUser,
+  updateUserStatus,
 } from '../../api/admin'
 import { showConfirm, showToast } from '../common/DialogProvider'
 import AdminUserFormModal from './AdminUserFormModal'
@@ -261,8 +262,8 @@ export default function AdminDashboard({ currentUser, onGoToWorkspace, onSignOut
 
       <aside className={`admin-sidebar${sidebarOpen ? ' admin-sidebar-open' : ''}`}>
         <div className="admin-sidebar-brand">
-          <div className="admin-sidebar-logo-wrap">
-            <img src="/favicon.svg" alt="" width="20" height="20" className="admin-sidebar-logo" />
+          <div className={`admin-sidebar-logo-wrap${settings?.logo_url ? ' admin-sidebar-logo-wrap-filled' : ''}`}>
+            <img src={settings?.logo_url || '/logo.svg'} alt="" className="admin-sidebar-logo" />
           </div>
           <div>
             <div className="admin-sidebar-title">Admin</div>
@@ -714,6 +715,32 @@ function UsersSection({ currentUserId, users, setUsers, loading, search, onSearc
     }
   }
 
+  async function handleToggleStatus(user) {
+    // Matches the status-pill/icon-button checks above: treat anything
+    // other than an explicit `false` as active, so a missing/stale field
+    // never flips this to "activating" for an already-active user.
+    const activating = user.is_active === false
+    const confirmed = await showConfirm({
+      title: `${activating ? 'Activate' : 'Deactivate'} ${user.name}?`,
+      message: activating
+        ? `${user.name} will be able to sign in again.`
+        : `${user.name} will no longer be able to log in.`,
+      confirmText: activating ? 'Activate' : 'Deactivate',
+      variant: activating ? 'info' : 'danger',
+    })
+    if (!confirmed) return
+    setBusyId(user.id)
+    try {
+      const updated = await updateUserStatus(user.id, activating)
+      setUsers((list) => list.map((u) => (u.id === updated.id ? updated : u)))
+      showToast({ variant: 'success', message: `${updated.name} ${activating ? 'activated' : 'deactivated'}` })
+    } catch (err) {
+      showToast({ variant: 'danger', message: `Could not update status: ${err.message}` })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   async function handleDelete(user) {
     const confirmed = await showConfirm({
       title: 'Delete account?',
@@ -842,7 +869,15 @@ function UsersSection({ currentUserId, users, setUsers, loading, search, onSearc
                     <td className="admin-table-muted">{user.employee_id || '—'}</td>
                     <td>{user.has_google ? 'Google' : 'Password'}</td>
                     <td>
-                      {user.is_admin ? <span className="admin-badge">Admin</span> : <span className="admin-table-muted">User</span>}
+                      <div className="admin-role-status-cell">
+                        {user.is_admin ? <span className="admin-badge">Admin</span> : <span className="admin-table-muted">User</span>}
+                        <span
+                          className={`admin-status-pill${user.is_active === false ? ' admin-status-pill-inactive' : ' admin-status-pill-active'}`}
+                        >
+                          <span className="admin-status-pill-dot" aria-hidden="true" />
+                          {user.is_active === false ? 'Inactive' : 'Active'}
+                        </span>
+                      </div>
                     </td>
                     <td className="admin-table-muted">{formatDate(user.created_at)}</td>
                     <td className="admin-table-muted">{formatDate(user.last_login_at)}</td>
@@ -911,6 +946,27 @@ function UsersSection({ currentUserId, users, setUsers, loading, search, onSearc
                             </svg>
                           </button>
                         )}
+                        <button
+                          type="button"
+                          className={`admin-icon-btn${user.is_active === false ? ' admin-icon-btn-success' : ''}`}
+                          onClick={() => handleToggleStatus(user)}
+                          disabled={busyId === user.id || user.id === currentUserId}
+                          title={
+                            user.id === currentUserId
+                              ? "You can't deactivate your own account"
+                              : user.is_active === false
+                              ? 'Activate account'
+                              : 'Deactivate account'
+                          }
+                          aria-label={
+                            user.is_active === false ? `Activate ${user.name}'s account` : `Deactivate ${user.name}'s account`
+                          }
+                        >
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M12 3v8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                            <path d="M7 6a8 8 0 1 0 10 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                          </svg>
+                        </button>
                         <button
                           type="button"
                           className="admin-icon-btn admin-icon-btn-danger"
