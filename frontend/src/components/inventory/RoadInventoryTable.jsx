@@ -232,12 +232,30 @@ export default function RoadInventoryTable({
 
   function updateFilter(key, value) {
     const next = { ...filters, [key]: value }
-    // Changing District invalidates a Section filter from a different district.
+    // Changing District invalidates a Section filter from a different
+    // district -- when that happens, the Classification that was synced to
+    // the now-cleared section no longer means anything either, so both
+    // reset together rather than leaving a stale Classification filter
+    // from an unrelated district silently narrowing the table.
     if (key === 'district') {
       const stillValid = next.sectionId
         ? roads.some((r) => r.section_id === next.sectionId && (r.deo || '') === value)
         : true
-      if (!stillValid) next.sectionId = ''
+      if (!stillValid) {
+        next.sectionId = ''
+        next.classification = ''
+      }
+    }
+    // Picking one specific Section implies its own Classification --
+    // auto-sync instead of letting the two filters disagree (a
+    // Classification narrower than what the chosen section actually is
+    // would just silently show 0 rows, reading as a bug rather than "you
+    // have two filters fighting"). Going back to "All sections" leaves
+    // Classification as-is: with no section selected there's no longer a
+    // conflicting implied value to reconcile against.
+    if (key === 'sectionId' && value) {
+      const road = roads.find((r) => r.section_id === value)
+      if (road) next.classification = road.classification
     }
     onFilterChange(next)
   }
@@ -587,7 +605,7 @@ export default function RoadInventoryTable({
         </button>
 
         <div className={`filter-more-fields${moreFiltersOpen ? ' filter-more-fields-open' : ''}`}>
-          <div className="filter-field filter-field-narrow">
+          <div className="filter-field filter-field-narrow" title={filters.sectionId ? "Set by the selected section -- clear Section to choose a different classification" : undefined}>
             <span>Classification</span>
             <CustomSelect
               size="sm"
@@ -595,6 +613,7 @@ export default function RoadInventoryTable({
               onChange={(v) => updateFilter('classification', v)}
               options={classificationOptions}
               ariaLabel="Filter by classification"
+              disabled={!!filters.sectionId}
             />
           </div>
           <div className="filter-field filter-field-narrow">
