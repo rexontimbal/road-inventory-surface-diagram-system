@@ -4,39 +4,8 @@ import { useModalLayer } from '../common/useModalLayer'
 import { getFullscreenPortalRoot } from '../../utils/fullscreenPortal'
 import { changePassword } from '../../api/auth'
 import { showToast } from '../common/DialogProvider'
-
-const MIN_PASSWORD_LENGTH = 8
-const PASSWORD_CRITERIA = [
-  { label: 'At least 8 characters', test: (pw) => pw.length >= MIN_PASSWORD_LENGTH },
-  { label: 'One uppercase letter', test: (pw) => /[A-Z]/.test(pw) },
-  { label: 'One number', test: (pw) => /[0-9]/.test(pw) },
-  { label: 'One special character', test: (pw) => /[^A-Za-z0-9]/.test(pw) },
-]
-
-function EyeIcon({ visible }) {
-  return visible ? (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.6" />
-    </svg>
-  ) : (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M3 3l18 18M10.6 10.6a3 3 0 0 0 4.2 4.2M6.5 6.7C4 8.3 2 12 2 12s3.6 7 10 7c1.8 0 3.3-.4 4.6-1.1M17.9 17.9C20.4 16.1 22 12 22 12s-1.1-2.1-3-4"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
+import { MIN_PASSWORD_LENGTH, PASSWORD_CRITERIA, getPasswordStrength } from '../../utils/passwordPolicy'
+import EyeIcon from '../common/EyeIcon'
 
 /**
  * Self-service password change, reachable by ANY signed-in user via the
@@ -48,7 +17,10 @@ function EyeIcon({ visible }) {
 export default function MyChangePasswordModal({ onClose }) {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false)
   const [showNewPassword, setShowNewPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [touchedNewPassword, setTouchedNewPassword] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -76,7 +48,10 @@ export default function MyChangePasswordModal({ onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const canSave = currentPassword && newPassword.length >= MIN_PASSWORD_LENGTH
+  const confirmMismatch = confirmPassword.length > 0 && confirmPassword !== newPassword
+  const strength = getPasswordStrength(newPassword)
+  const canSave =
+    currentPassword && newPassword.length >= MIN_PASSWORD_LENGTH && confirmPassword === newPassword
 
   async function handleSave(e) {
     e.preventDefault()
@@ -102,7 +77,7 @@ export default function MyChangePasswordModal({ onClose }) {
       }}
     >
       <div
-        className="modal-card admin-form-modal-card"
+        className="modal-card admin-form-modal-card change-password-modal-card"
         ref={cardRef}
         role="dialog"
         aria-modal="true"
@@ -130,27 +105,41 @@ export default function MyChangePasswordModal({ onClose }) {
           </button>
         </div>
 
+        <p className="admin-temp-password-notice">Keep your account secure with a strong, unique password.</p>
+
         <form className="admin-form-modal-body" onSubmit={handleSave}>
           <div className="admin-form-field">
+            <label className="admin-form-label">Current password</label>
             <div className="admin-password-field">
               <input
                 ref={firstFocusableRef}
-                type="password"
+                type={showCurrentPassword ? 'text' : 'password'}
                 className="share-email-input admin-form-input"
-                placeholder="Current password"
+                placeholder="Enter current password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 disabled={saving}
                 autoComplete="current-password"
               />
+              <button
+                type="button"
+                className="admin-password-toggle"
+                onClick={() => setShowCurrentPassword((v) => !v)}
+                tabIndex={-1}
+                aria-label={showCurrentPassword ? 'Hide password' : 'Show password'}
+              >
+                <EyeIcon visible={showCurrentPassword} />
+              </button>
             </div>
           </div>
+
           <div className="admin-form-field">
+            <label className="admin-form-label">New password</label>
             <div className="admin-password-field">
               <input
                 type={showNewPassword ? 'text' : 'password'}
                 className="share-email-input admin-form-input"
-                placeholder="New password"
+                placeholder="Enter new password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 onBlur={() => setTouchedNewPassword(true)}
@@ -167,28 +156,63 @@ export default function MyChangePasswordModal({ onClose }) {
                 <EyeIcon visible={showNewPassword} />
               </button>
             </div>
+
             {(newPassword.length > 0 || touchedNewPassword) && (
-              <ul className="admin-password-checklist">
-                {PASSWORD_CRITERIA.map((c) => {
-                  const met = c.test(newPassword)
-                  return (
-                    <li key={c.label} className={met ? 'admin-password-criterion-met' : ''}>
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                        {met ? (
-                          <path d="m5 13 4 4 10-10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-                        ) : (
-                          <circle cx="12" cy="12" r="3" fill="currentColor" />
-                        )}
-                      </svg>
-                      <span className="admin-password-criterion-label">
-                        {c.label}
-                        {c.label === 'At least 8 characters' ? '' : ' (recommended)'}
-                      </span>
-                    </li>
-                  )
-                })}
-              </ul>
+              <>
+                <div className="password-strength-meter" aria-hidden="true">
+                  <span className={`password-strength-bar password-strength-${strength.level}`} />
+                </div>
+                <span className={`password-strength-label password-strength-label-${strength.level}`}>
+                  Strength: {strength.label}
+                </span>
+
+                <ul className="admin-password-checklist">
+                  {PASSWORD_CRITERIA.map((c) => {
+                    const met = c.test(newPassword)
+                    return (
+                      <li key={c.label} className={met ? 'admin-password-criterion-met' : ''}>
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          {met ? (
+                            <path d="m5 13 4 4 10-10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                          ) : (
+                            <circle cx="12" cy="12" r="3" fill="currentColor" />
+                          )}
+                        </svg>
+                        <span className="admin-password-criterion-label">
+                          {c.label}
+                          {c.label === 'At least 8 characters' ? '' : ' (recommended)'}
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </>
             )}
+          </div>
+
+          <div className="admin-form-field">
+            <label className="admin-form-label">Confirm new password</label>
+            <div className="admin-password-field">
+              <input
+                type={showConfirmPassword ? 'text' : 'password'}
+                className={`share-email-input admin-form-input${confirmMismatch ? ' admin-form-input-invalid' : ''}`}
+                placeholder="Repeat new password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                disabled={saving}
+                autoComplete="new-password"
+              />
+              <button
+                type="button"
+                className="admin-password-toggle"
+                onClick={() => setShowConfirmPassword((v) => !v)}
+                tabIndex={-1}
+                aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+              >
+                <EyeIcon visible={showConfirmPassword} />
+              </button>
+            </div>
+            {confirmMismatch && <span className="admin-field-error">Passwords don't match</span>}
           </div>
 
           <div className="admin-form-modal-actions">
@@ -197,7 +221,7 @@ export default function MyChangePasswordModal({ onClose }) {
             </button>
             <button type="submit" className="modal-btn modal-btn-confirm" disabled={saving || !canSave}>
               {saving && <span className="admin-btn-spinner" aria-hidden="true" />}
-              {saving ? 'Saving…' : 'Change password'}
+              {saving ? 'Saving…' : 'Update password'}
             </button>
           </div>
         </form>
