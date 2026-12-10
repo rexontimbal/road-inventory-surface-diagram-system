@@ -4,9 +4,9 @@ bootstrap admin), Google just authenticates one that already exists. See
 app/routers/auth.py's auth_google."""
 
 
-def _fake_verify(monkeypatch, sub, email, name, email_verified=True):
+def _fake_verify(monkeypatch, sub, email, name, email_verified=True, picture="https://example.com/photo.jpg"):
     def fn(token):
-        return {"sub": sub, "email": email, "name": name, "picture": None, "email_verified": email_verified}
+        return {"sub": sub, "email": email, "name": name, "picture": picture, "email_verified": email_verified}
 
     monkeypatch.setattr("app.routers.auth.verify_google_id_token", fn)
 
@@ -70,3 +70,31 @@ def test_google_sign_in_does_not_create_a_new_account_for_an_unmatched_google_id
     _fake_verify(monkeypatch, "google-id-brand-new", "brand-new-nobody@example.com", "Brand New")
     res = client.post("/api/auth/google", json={"id_token": "fake-token"})
     assert res.status_code == 401
+
+
+def test_google_sign_in_does_not_overwrite_a_self_uploaded_avatar(client, make_password_user, monkeypatch):
+    """A custom avatar (uploaded via POST /api/auth/me/avatar, stored as a
+    data: URI) must survive a later Google sign-in -- without this guard,
+    auth_google's unconditional `avatar_url = claims["picture"]` would
+    silently replace it with the Google account's own profile photo on the
+    very next login."""
+    make_password_user("Avatar Keeper", "avatar-keeper@example.com", "avatar-keeper-password")
+    _fake_verify(monkeypatch, "google-id-avatar-keeper", "avatar-keeper@example.com", "Avatar Keeper")
+    client.post("/api/auth/google", json={"id_token": "fake-token"})
+
+    import base64
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 40), color=(10, 20, 30)).save(buf, format="PNG")
+    upload_res = client.post("/api/auth/me/avatar", files={"file": ("photo.png", buf.getvalue(), "image/png")})
+    assert upload_res.status_code == 200
+    custom_avatar = upload_res.json()["avatar_url"]
+    assert custom_avatar.startswith("data:image/png;base64,")
+
+    # Same Google identity signs in again -- the custom avatar must stick.
+    res = client.post("/api/auth/google", json={"id_token": "fake-token"})
+    assert res.status_code == 200
+    assert res.json()["user"]["avatar_url"] == custom_avatar

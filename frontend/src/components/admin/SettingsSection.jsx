@@ -4,7 +4,7 @@ import { showConfirm, showToast } from '../common/DialogProvider'
 import { applyFavicon } from '../../utils/favicon'
 import CustomSelect from '../common/CustomSelect'
 import ToggleSwitch from '../common/ToggleSwitch'
-import LogoCropModal from './LogoCropModal'
+import ImageCropModal from '../common/ImageCropModal'
 
 const CURRENT_YEAR = new Date().getFullYear()
 const LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -48,7 +48,7 @@ export default function SettingsSection({ settings, loading, onUpdate }) {
   const [exportingUsers, setExportingUsers] = useState(false)
   const [exportingAudit, setExportingAudit] = useState(false)
 
-  // Raster files (png/jpg) open LogoCropModal for manual cropping; cropFile
+  // Raster files (png/jpg) open ImageCropModal for manual cropping; cropFile
   // holds the picked File while that modal is open. SVGs are vector -- there's
   // nothing to crop, so those upload immediately on selection instead.
   const [cropFile, setCropFile] = useState(null)
@@ -164,7 +164,7 @@ export default function SettingsSection({ settings, loading, onUpdate }) {
       doUploadLogo(file) // vector -- nothing to crop, upload as-is
       return
     }
-    setCropFile(file) // raster -- open LogoCropModal
+    setCropFile(file) // raster -- open ImageCropModal
   }
 
   function handleCropped(blob) {
@@ -335,7 +335,15 @@ export default function SettingsSection({ settings, loading, onUpdate }) {
         </div>
 
         {cropFile && (
-          <LogoCropModal file={cropFile} onCancel={() => setCropFile(null)} onCropped={handleCropped} saving={savingLogo} />
+          <ImageCropModal
+            file={cropFile}
+            onCancel={() => setCropFile(null)}
+            onCropped={handleCropped}
+            saving={savingLogo}
+            outputSize={512}
+            title="Crop Logo"
+            description="Drag to reposition, zoom to frame the logo exactly how you want it."
+          />
         )}
 
         <div className="admin-dashboard-panel admin-settings-panel">

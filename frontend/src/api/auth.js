@@ -69,6 +69,22 @@ export async function updateMyProfile({ firstName, middleName, lastName, departm
   return handleResponse(res)
 }
 
+// multipart/form-data -- no Content-Type header set manually, the browser
+// fills in the multipart boundary itself. Backend re-crops/resizes and
+// stores the result as a base64 data URI on User.avatar_url (see
+// backend/app/routers/auth.py's upload_my_avatar for why, not a saved file).
+export async function uploadMyAvatar(fileOrBlob) {
+  const form = new FormData()
+  form.append('file', fileOrBlob, 'avatar.png')
+  const res = await fetch(`${BASE}/me/avatar`, { method: 'POST', credentials: 'include', body: form })
+  return handleResponse(res)
+}
+
+export async function removeMyAvatar() {
+  const res = await fetch(`${BASE}/me/avatar`, { method: 'DELETE', credentials: 'include' })
+  return handleResponse(res)
+}
+
 export async function fetchMe() {
   const res = await fetch(`${BASE}/me`, { credentials: 'include' })
   return handleResponse(res)

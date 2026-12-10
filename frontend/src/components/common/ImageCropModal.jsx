@@ -1,27 +1,38 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { useModalLayer } from '../common/useModalLayer'
+import { useModalLayer } from './useModalLayer'
 import { getFullscreenPortalRoot } from '../../utils/fullscreenPortal'
 
-// Square crop frame, in CSS px -- matches the app's existing rounded-square
-// logo chip (1:1). Output is rendered at OUTPUT_SIZE regardless of zoom, so
-// the saved file is always a clean, consistently-sized square no matter how
-// far the admin zoomed in.
 const FRAME_SIZE = 280
-const OUTPUT_SIZE = 512
 const MIN_ZOOM = 1
 const MAX_ZOOM = 4
 
 /**
- * Custom canvas-based cropper (no external library) for the "App Logo"
- * upload in SettingsSection -- opened only for raster files (PNG/JPG); SVGs
- * are vector and uploaded as-is, see SettingsSection's handleLogoFileChange.
- * Drag to pan, the range input to zoom, "Crop and Save" rasterizes exactly
- * the framed region onto an OUTPUT_SIZE x OUTPUT_SIZE canvas and hands the
- * resulting PNG Blob back via onCropped -- SettingsSection does the actual
- * upload, this component only produces the cropped image.
+ * Custom canvas-based cropper (no external library) -- shared by the admin
+ * "App Logo" upload (SettingsSection) and the self-service profile-picture
+ * upload (MyProfileModal). Drag to pan, the range input to zoom, "Crop and
+ * Save" rasterizes exactly the framed region onto an outputSize x
+ * outputSize canvas and hands the resulting PNG Blob back via onCropped --
+ * the caller does the actual upload, this component only produces the
+ * cropped image.
+ *
+ * `shape="circle"` only changes the visual guide (a dark mask with a
+ * circular cutout) so the user can see how it'll look once displayed in a
+ * circular avatar frame -- the exported crop itself is always a plain
+ * square PNG; circular masking happens via CSS (`border-radius: 50%`)
+ * wherever the image is actually rendered, same as every other avatar/logo
+ * chip in this app.
  */
-export default function LogoCropModal({ file, onCancel, onCropped, saving = false }) {
+export default function ImageCropModal({
+  file,
+  onCancel,
+  onCropped,
+  saving = false,
+  shape = 'square',
+  outputSize = 512,
+  title = 'Crop Image',
+  description = 'Drag to reposition, zoom to frame it exactly how you want.',
+}) {
   const [imageUrl, setImageUrl] = useState(null)
   const [naturalSize, setNaturalSize] = useState(null) // { w, h }
   const [zoom, setZoom] = useState(MIN_ZOOM)
@@ -60,7 +71,7 @@ export default function LogoCropModal({ file, onCancel, onCropped, saving = fals
   function baseScaleFor(size) {
     // "Cover" scale at zoom=1 -- the smaller natural dimension exactly fills
     // the crop frame, same as CSS object-fit: cover, so there's never an
-    // empty gap inside the frame before the admin even touches the zoom.
+    // empty gap inside the frame before the zoom is even touched.
     return FRAME_SIZE / Math.min(size.w, size.h)
   }
 
@@ -115,10 +126,10 @@ export default function LogoCropModal({ file, onCancel, onCropped, saving = fals
     const sy = Math.max(0, Math.min(-top / effectiveScale, naturalSize.h - sSize))
 
     const canvas = document.createElement('canvas')
-    canvas.width = OUTPUT_SIZE
-    canvas.height = OUTPUT_SIZE
+    canvas.width = outputSize
+    canvas.height = outputSize
     const ctx = canvas.getContext('2d')
-    ctx.drawImage(imgRef.current, sx, sy, sSize, sSize, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE)
+    ctx.drawImage(imgRef.current, sx, sy, sSize, sSize, 0, 0, outputSize, outputSize)
     canvas.toBlob((blob) => {
       if (blob) onCropped(blob)
     }, 'image/png')
@@ -132,17 +143,17 @@ export default function LogoCropModal({ file, onCancel, onCropped, saving = fals
 
   return createPortal(
     <div className="modal-backdrop no-print" style={{ zIndex }} onMouseDown={(e) => e.stopPropagation()}>
-      <div className="modal-card logo-crop-modal-card" ref={cardRef} role="dialog" aria-modal="true" aria-labelledby="logo-crop-title">
+      <div className="modal-card logo-crop-modal-card" ref={cardRef} role="dialog" aria-modal="true" aria-labelledby="image-crop-title">
         <div className="modal-header">
-          <h3 id="logo-crop-title" className="modal-title">
-            Crop Logo
+          <h3 id="image-crop-title" className="modal-title">
+            {title}
           </h3>
           <button type="button" className="history-modal-close" onClick={onCancel} aria-label="Close" title="Close">
             ×
           </button>
         </div>
 
-        <p className="admin-temp-password-notice">Drag to reposition, zoom to frame the logo exactly how you want it.</p>
+        <p className="admin-temp-password-notice">{description}</p>
 
         <div
           className="logo-crop-frame"
@@ -176,6 +187,7 @@ export default function LogoCropModal({ file, onCancel, onCropped, saving = fals
               }}
             />
           )}
+          {shape === 'circle' && <div className="logo-crop-circle-mask" aria-hidden="true" />}
         </div>
 
         <div className="logo-crop-zoom-row">

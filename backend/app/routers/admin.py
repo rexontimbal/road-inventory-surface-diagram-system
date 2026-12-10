@@ -7,7 +7,6 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
-from PIL import Image
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -15,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.auth import generate_temp_password, hash_password, require_admin
 from app.db import get_db
 from app.email_utils import EMAIL_CONFIGURED, send_password_reset_email, send_welcome_email
+from app.image_utils import process_square_image_to_data_url
 from app.models import AdminAuditLogEntry, Road, SystemSettings, UploadLogEntry, User
 from app.schemas import (
     AdminActivityEntryOut,
@@ -392,22 +392,7 @@ async def upload_logo(
             raise HTTPException(status_code=400, detail="That doesn't look like a valid SVG file")
         data_url = f"data:image/svg+xml;base64,{base64.b64encode(raw).decode('ascii')}"
     else:
-        try:
-            image = Image.open(io.BytesIO(raw))
-            image.load()
-        except Exception:
-            raise HTTPException(status_code=400, detail="Could not read that image file")
-        image = image.convert("RGBA")
-        width, height = image.size
-        side = min(width, height)
-        left = (width - side) // 2
-        top = (height - side) // 2
-        image = image.crop((left, top, left + side, top + side)).resize(
-            (LOGO_OUTPUT_SIZE, LOGO_OUTPUT_SIZE), Image.LANCZOS
-        )
-        buf = io.BytesIO()
-        image.save(buf, format="PNG")
-        data_url = f"data:image/png;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
+        data_url = process_square_image_to_data_url(raw, LOGO_OUTPUT_SIZE)
 
     settings = _get_or_create_settings(db)
     settings.logo_url = data_url

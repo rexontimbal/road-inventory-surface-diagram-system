@@ -1,7 +1,7 @@
 import re
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.auth import (
@@ -15,6 +15,7 @@ from app.auth import (
     verify_password,
 )
 from app.db import get_db
+from app.image_utils import process_square_image_to_data_url
 from app.models import SystemSettings, User, WorkspaceShare
 from app.schemas import ChangePasswordIn, GoogleAuthIn, LoginIn, MeOut, MyProfileUpdateIn, UserOut
 from app.scope import ACTIVE_WORKSPACE_COOKIE_NAME, normalize_email
@@ -85,11 +86,19 @@ def auth_google(body: GoogleAuthIn, request: Request, response: Response, db: Se
     avatar_url = claims.get("picture")
     now = datetime.now(timezone.utc).isoformat()
 
+    def _apply_google_avatar(target: User) -> None:
+        # Don't clobber a self-uploaded avatar (see upload_my_avatar below)
+        # with Google's own profile photo on every subsequent sign-in --
+        # "data:" is the one marker only a custom upload ever produces, a
+        # Google `picture` claim is always a real https:// URL.
+        if target.avatar_url is None or not target.avatar_url.startswith("data:"):
+            target.avatar_url = avatar_url
+
     user = db.query(User).filter(User.google_id == google_id).first()
     if user is not None:
         user.email = email
         user.name = name
-        user.avatar_url = avatar_url
+        _apply_google_avatar(user)
         user.last_login_at = now
     else:
         # Not yet linked by google_id -- the one remaining legitimate case
@@ -103,7 +112,7 @@ def auth_google(body: GoogleAuthIn, request: Request, response: Response, db: Se
             )
         user.google_id = google_id
         user.name = name
-        user.avatar_url = avatar_url
+        _apply_google_avatar(user)
         user.last_login_at = now
         # Signing in with Google proves control of the email a temporary
         # password would otherwise have been sent to -- no longer any
@@ -196,6 +205,49 @@ def update_my_profile(
     if body.department is not None:
         user.department = body.department.strip() or None
 
+    db.commit()
+    db.refresh(user)
+    return _user_out(user)
+
+
+AVATAR_MAX_BYTES = 2 * 1024 * 1024  # 2MB
+AVATAR_OUTPUT_SIZE = 256
+AVATAR_ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg"}
+
+
+@router.post("/me/avatar", response_model=UserOut)
+async def upload_my_avatar(
+    file: UploadFile = File(...), user: User | None = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """Self-service -- any signed-in user, not admin-gated (mirrors /me
+    above). The frontend already center-crops/frames the image client-side
+    (see ImageCropModal); this re-crop/resize is a safety net for whatever
+    it's actually sent, same pattern as routers/admin.py's upload_logo.
+    Stored as a base64 data URI directly on User.avatar_url, not a file --
+    Render's filesystem is ephemeral (see SystemSettings.logo_url's
+    comment in models.py)."""
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in required")
+
+    extension = (file.filename or "").rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ""
+    if extension not in AVATAR_ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="Profile picture must be a PNG or JPG file")
+
+    raw = await file.read()
+    if len(raw) > AVATAR_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="Profile picture must be 2MB or smaller")
+
+    user.avatar_url = process_square_image_to_data_url(raw, AVATAR_OUTPUT_SIZE)
+    db.commit()
+    db.refresh(user)
+    return _user_out(user)
+
+
+@router.delete("/me/avatar", response_model=UserOut)
+def remove_my_avatar(user: User | None = Depends(get_current_user), db: Session = Depends(get_db)):
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sign in required")
+    user.avatar_url = None
     db.commit()
     db.refresh(user)
     return _user_out(user)
